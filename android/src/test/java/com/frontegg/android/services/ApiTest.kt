@@ -29,6 +29,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 
 class ApiTest {
@@ -116,8 +118,7 @@ class ApiTest {
         assert(response == getAuthResponse())
     }
 
-    @Test
-    fun `refreshToken keeps the connection open until an HTTP2 body is fully read`() {
+    private fun switchToHttp2Server() {
         mockWebServer.shutdown()
         mockWebServer = MockWebServer().apply {
             protocols = listOf(Protocol.H2_PRIOR_KNOWLEDGE)
@@ -129,13 +130,41 @@ class ApiTest {
             .protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE))
             .build()
         httpClientField.set(api, http2Client)
+    }
 
+    private fun assertDelayedHttp2RefreshesSucceed() {
         repeat(30) {
             mockWebServer.enqueue(
                 MockResponse().setBody(authResponseJson).setBodyDelay(150, TimeUnit.MILLISECONDS)
             )
 
             assert(api.refreshToken("Test Token") == getAuthResponse())
+        }
+    }
+
+    @Test
+    fun `refreshToken keeps the connection open until an HTTP2 body is fully read`() {
+        switchToHttp2Server()
+
+        assertDelayedHttp2RefreshesSucceed()
+    }
+
+    @Test
+    fun `refreshToken keeps its HTTP2 body when another caller evicts the shared pool`() {
+        switchToHttp2Server()
+        val evictorRunning = AtomicBoolean(true)
+        val evictor = thread {
+            while (evictorRunning.get()) {
+                api.evictIdleConnections()
+                Thread.sleep(1)
+            }
+        }
+
+        try {
+            assertDelayedHttp2RefreshesSucceed()
+        } finally {
+            evictorRunning.set(false)
+            evictor.join()
         }
     }
 
