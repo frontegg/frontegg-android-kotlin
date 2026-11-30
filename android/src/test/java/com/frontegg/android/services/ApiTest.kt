@@ -140,6 +140,21 @@ class ApiTest {
     }
 
     @Test
+    fun `refreshToken opens a fresh connection instead of reusing an idle pooled one`() {
+        mockWebServer.enqueue(MockResponse().setBody(userJson))
+        mockWebServer.enqueue(MockResponse().setBody(tenantsJson))
+        mockWebServer.enqueue(MockResponse().setBody(authResponseJson))
+        api.me()
+
+        api.refreshToken("Test Token")
+
+        mockWebServer.takeRequest()
+        mockWebServer.takeRequest()
+        val refreshRequest = mockWebServer.takeRequest()
+        assert(refreshRequest.sequenceNumber == 0)
+    }
+
+    @Test
     fun `refreshToken should throw exception if response not success`() {
         mockWebServer.enqueue(MockResponse().setResponseCode(400))
 

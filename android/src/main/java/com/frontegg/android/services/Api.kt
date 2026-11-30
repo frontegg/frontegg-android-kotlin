@@ -408,6 +408,7 @@ open class Api(
         body.addProperty("grant_type", "refresh_token")
         body.addProperty("refresh_token", refreshToken)
 
+        evictIdleConnections()
         // Use reasonable timeout for refresh token (30 seconds)
         val call = buildPostRequestWithTimeout(ApiConstants.refreshToken, body, 30000)
 
