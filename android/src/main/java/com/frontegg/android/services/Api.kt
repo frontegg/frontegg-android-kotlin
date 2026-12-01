@@ -50,7 +50,6 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
 
 open class Api(
     private var credentialManager: CredentialManager
@@ -186,6 +185,7 @@ open class Api(
         path: String,
         data: JsonObject?,
         timeoutMs: Int,
+        connectionPool: ConnectionPool,
         additionalHeaders: Map<String, String> = mapOf()
     ): Call {
         val url = "${this.baseUrl}/$path".toHttpUrl()
@@ -202,7 +202,7 @@ open class Api(
             .connectTimeout(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
             .readTimeout(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
             .writeTimeout(timeoutMs.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
-            .connectionPool(ConnectionPool(1, 1, TimeUnit.NANOSECONDS))
+            .connectionPool(connectionPool)
             .build()
 
         val request = requestBuilder.build()
@@ -411,13 +411,23 @@ open class Api(
         body.addProperty("grant_type", "refresh_token")
         body.addProperty("refresh_token", refreshToken)
 
-        // Use reasonable timeout for refresh token (30 seconds)
-        val call = buildPostRequestWithTimeout(ApiConstants.refreshToken, body, 30000)
+        // A dedicated pool keeps other callers' evictions away from the refresh connection.
+        val refreshConnectionPool = ConnectionPool()
+        try {
+            // Use reasonable timeout for refresh token (30 seconds)
+            val call = buildPostRequestWithTimeout(ApiConstants.refreshToken, body, 30000, refreshConnectionPool)
 
-        Log.d(TAG, "Executing refresh token request...")
-        val response = call.execute()
-        Log.d(TAG, "Refresh token response received: code=${response.code}")
+            Log.d(TAG, "Executing refresh token request...")
+            val response = call.execute()
+            Log.d(TAG, "Refresh token response received: code=${response.code}")
+            return readRefreshResponse(response)
+        } finally {
+            refreshConnectionPool.evictAll()
+        }
+    }
 
+    @Throws(IOException::class, FailedToAuthenticateException::class)
+    private fun readRefreshResponse(response: Response): AuthResponse {
         if (response.isSuccessful) {
             val responseBody = response.body!!.string()
             Log.d(TAG, "Refresh token successful, parsing response")

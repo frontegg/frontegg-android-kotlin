@@ -21,12 +21,16 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.verify
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 
 class ApiTest {
@@ -112,6 +116,71 @@ class ApiTest {
         val response = api.refreshToken("Test Token")
 
         assert(response == getAuthResponse())
+    }
+
+    private fun switchToHttp2Server() {
+        mockWebServer.shutdown()
+        mockWebServer = MockWebServer().apply {
+            protocols = listOf(Protocol.H2_PRIOR_KNOWLEDGE)
+            start()
+        }
+        every { mockStorage.baseUrl }.returns(mockWebServer.url("").toString())
+        val httpClientField = Api::class.java.getDeclaredField("httpClient").apply { isAccessible = true }
+        val http2Client = (httpClientField.get(api) as OkHttpClient).newBuilder()
+            .protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE))
+            .build()
+        httpClientField.set(api, http2Client)
+    }
+
+    private fun assertDelayedHttp2RefreshesSucceed() {
+        repeat(30) {
+            mockWebServer.enqueue(
+                MockResponse().setBody(authResponseJson).setBodyDelay(150, TimeUnit.MILLISECONDS)
+            )
+
+            assert(api.refreshToken("Test Token") == getAuthResponse())
+        }
+    }
+
+    @Test
+    fun `refreshToken keeps the connection open until an HTTP2 body is fully read`() {
+        switchToHttp2Server()
+
+        assertDelayedHttp2RefreshesSucceed()
+    }
+
+    @Test
+    fun `refreshToken keeps its HTTP2 body when another caller evicts the shared pool`() {
+        switchToHttp2Server()
+        val evictorRunning = AtomicBoolean(true)
+        val evictor = thread {
+            while (evictorRunning.get()) {
+                api.evictIdleConnections()
+                Thread.sleep(1)
+            }
+        }
+
+        try {
+            assertDelayedHttp2RefreshesSucceed()
+        } finally {
+            evictorRunning.set(false)
+            evictor.join()
+        }
+    }
+
+    @Test
+    fun `refreshToken opens a fresh connection instead of reusing an idle pooled one`() {
+        mockWebServer.enqueue(MockResponse().setBody(userJson))
+        mockWebServer.enqueue(MockResponse().setBody(tenantsJson))
+        mockWebServer.enqueue(MockResponse().setBody(authResponseJson))
+        api.me()
+
+        api.refreshToken("Test Token")
+
+        mockWebServer.takeRequest()
+        mockWebServer.takeRequest()
+        val refreshRequest = mockWebServer.takeRequest()
+        assert(refreshRequest.sequenceNumber == 0)
     }
 
     @Test
