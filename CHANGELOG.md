@@ -1,3 +1,7 @@
+## v1.3.46
+- Fixed users sometimes being signed out right after a successful token refresh. Each refresh ran on a connection pool that closed the connection as soon as the last bytes of the response arrived, before the HTTP/2 stream had ended, so reading the response failed with `Socket closed` or `StreamResetException: CANCEL` and the new tokens were lost. The SDK then retried with the refresh token the server had already rotated, got a 401 and cleared the session. A refresh now keeps its connection open until the response has been read in full, and always starts on a new connection, so it no longer fails on a connection that went stale while the device slept or is closed by another request clearing the shared connection pool. No app or configuration changes are needed.
+
+
 ## v1.3.45
 
 Features:
