@@ -1413,6 +1413,74 @@ class FronteggAuthServiceTest {
         verify(exactly = 0) { credentialManagerMock.clear(any()) }
     }
 
+    private fun stubColdStartWithExpiredAccessToken() {
+        every { credentialManagerMock.get(CredentialKeys.ACCESS_TOKEN, null) } returns "expired-access-token"
+        every { credentialManagerMock.get(CredentialKeys.REFRESH_TOKEN, null) } returns "saved-refresh-token"
+        every { credentialManagerMock.clear() } returns Unit
+        every { credentialManagerMock.clear(any()) } returns Unit
+        every { credentialManagerMock.clearOfflineUser() } returns true
+        every { NetworkGate.isNetworkLikelyGood(any()) } returns true
+        every { apiMock.me() } throws FailedToAuthenticateException(error = "401")
+    }
+
+    private fun assertSignedOutAndNotLoading(service: FronteggAuthService) {
+        assert(!service.isAuthenticated.value)
+        assert(service.refreshToken.value == null)
+        assert(!service.initializing.value)
+        assert(!service.isLoading.value) { "isLoading must clear after a cold-start logout, or the login button stays disabled" }
+        verify { credentialManagerMock.clear(any()) }
+    }
+
+    @Test
+    fun `initializeSubscriptions stops loading when the startup refresh returns false and clears the session`() = runBlocking {
+        stubColdStartWithExpiredAccessToken()
+        val refreshTokenTimer = mockk<FronteggRefreshTokenTimer>(relaxed = true)
+        val appLifecycle = mockk<FronteggAppLifecycle>()
+        every { appLifecycle.startApp }.returns(FronteggCallback())
+        every { appLifecycle.stopApp }.returns(FronteggCallback())
+        val autoRefreshDisabledAuth = FronteggAuthService(
+            credentialManager = credentialManagerMock,
+            appLifecycle = appLifecycle,
+            refreshTokenTimer = refreshTokenTimer,
+            ioDispatcher = Dispatchers.Unconfined,
+            mainDispatcher = Dispatchers.Unconfined,
+            disableAutoRefresh = true
+        )
+        autoRefreshDisabledAuth.isLoading.value = true
+        autoRefreshDisabledAuth.initializing.value = true
+
+        autoRefreshDisabledAuth.initializeSubscriptions()
+        delay(300)
+
+        assertSignedOutAndNotLoading(autoRefreshDisabledAuth)
+    }
+
+    @Test
+    fun `initializeSubscriptions stops loading when the startup refresh throws a non-network error`() = runBlocking {
+        stubColdStartWithExpiredAccessToken()
+        every { apiMock.refreshToken(any()) } throws IllegalStateException("Unexpected refresh response")
+        auth.isLoading.value = true
+        auth.initializing.value = true
+
+        auth.initializeSubscriptions()
+        delay(300)
+
+        assertSignedOutAndNotLoading(auth)
+    }
+
+    @Test
+    fun `initializeSubscriptions stops loading when the startup refresh token is rejected`() = runBlocking {
+        stubColdStartWithExpiredAccessToken()
+        every { apiMock.refreshToken(any()) } throws FailedToAuthenticateException(error = "401")
+        auth.isLoading.value = true
+        auth.initializing.value = true
+
+        auth.initializeSubscriptions()
+        delay(300)
+
+        assertSignedOutAndNotLoading(auth)
+    }
+
     @Test
     fun `setCredentials does not reconcile to cached per-user tenant on fresh post-logout login`() {
         // FR-24632: same human / same user.id with memberships in tenants A and B.
