@@ -1546,8 +1546,8 @@ class FronteggAuthService(
         activity: Activity?,
         callback: (() -> Unit)?
     ) {
-        val reloginAllowed = claimFailedExchangeRelogin()
         if (webView != null) {
+            val reloginAllowed = claimFailedExchangeRelogin()
             val authorizeUrl =
                 AuthorizeUrlGeneratorProvider.getAuthorizeUrlGenerator(credentialManager.context)
             val url = authorizeUrl.generate()
@@ -1559,7 +1559,7 @@ class FronteggAuthService(
                     showFailedExchangeErrorPage(webView, url.first)
                 }
             }
-        } else if (activity != null && callback == null && reloginAllowed) {
+        } else if (activity != null && callback == null && claimFailedExchangeRelogin()) {
             login(activity)
         }
     }
@@ -1580,6 +1580,7 @@ class FronteggAuthService(
         val errorPage = generateErrorPage(
             "Sign-in could not be completed. Please try again.",
             url = retryUrl,
+            autoRetry = false,
         )
         val encodedPage = Base64.encodeToString(errorPage.toByteArray(), Base64.NO_PADDING)
         webView.loadData(encodedPage, "text/html", "base64")

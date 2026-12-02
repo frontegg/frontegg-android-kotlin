@@ -324,8 +324,11 @@ open class CredentialManager(val context: Context) {
             while (verifiersByState.size > MAX_PENDING_OAUTH_VERIFIERS) {
                 verifiersByState.remove(verifiersByState.keys.first())
             }
-            save(CredentialKeys.PENDING_OAUTH_VERIFIERS, gson.toJson(verifiersByState))
-            saveCodeVerifier(codeVerifier)
+            with(sp.edit()) {
+                putString(CredentialKeys.PENDING_OAUTH_VERIFIERS.toString(), gson.toJson(verifiersByState))
+                putString(CredentialKeys.CODE_VERIFIER.toString(), codeVerifier)
+                apply()
+            }
         }
     }
 

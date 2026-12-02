@@ -2,6 +2,7 @@ package com.frontegg.android.services
 
 import android.app.Activity
 import android.content.Context
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import android.webkit.CookieManager
@@ -564,6 +565,71 @@ class FronteggAuthServiceTest {
         auth.handleHostedLoginCallback("ThirdCode", webView)
         verify(timeout = 1_000, exactly = 2) { webView.loadData("ErrorPage", "text/html", "base64") }
         verify(exactly = 1) { webView.loadUrl(any(), any<Map<String, String>>()) }
+    }
+
+    private fun stubFailingExchangeWithWebViewRelogin(): WebView {
+        every { stepUpAuthenticator.handleHostedLoginCallback(any()) } returns false
+        every { credentialManagerMock.resolveCodeVerifier(any()) }.returns("StaleVerifier")
+        every { credentialManagerMock.clearPendingOAuth(any()) } just Runs
+        every { storageMock.packageName }.returns("dem.test.com")
+        every { storageMock.useAssetsLinks }.returns(true)
+        every { apiMock.exchangeToken(any(), any(), any()) }.returns(null)
+
+        val mockAuthorizeUrl = mockkClass(AuthorizeUrlGenerator::class)
+        every { mockAuthorizeUrl.generate() }.returns(Pair("https://authorize.url", "Verifier"))
+        mockkObject(AuthorizeUrlGeneratorProvider)
+        every { AuthorizeUrlGeneratorProvider.getAuthorizeUrlGenerator(any()) }.returns(mockAuthorizeUrl)
+
+        mockkStatic(Base64::class)
+        every { Base64.encodeToString(any(), any()) }.returns("ErrorPage")
+        mockkStatic(SystemClock::class)
+        every { SystemClock.elapsedRealtime() }.returns(0L)
+        return mockk(relaxed = true)
+    }
+
+    @Test
+    fun `handleHostedLoginCallback restarts login again once the relogin window has passed`() {
+        val webView = stubFailingExchangeWithWebViewRelogin()
+
+        auth.handleHostedLoginCallback("FirstCode", webView)
+        verify(timeout = 1_000, exactly = 1) { webView.loadUrl(any(), any<Map<String, String>>()) }
+
+        every { SystemClock.elapsedRealtime() }.returns(30_001L)
+        auth.handleHostedLoginCallback("SecondCode", webView)
+
+        verify(timeout = 1_000, exactly = 2) { webView.loadUrl(any(), any<Map<String, String>>()) }
+        verify(exactly = 0) { webView.loadData(any(), any(), any()) }
+    }
+
+    @Test
+    fun `handleHostedLoginCallback success resets the relogin window`() {
+        val webView = stubFailingExchangeWithWebViewRelogin()
+        every { credentialManagerMock.save(any(), any(), any()) }.returns(true)
+        every { apiMock.me() }.returns(mockk<User>(relaxed = true))
+
+        auth.handleHostedLoginCallback("FailingCode", webView)
+        verify(timeout = 1_000, exactly = 1) { webView.loadUrl(any(), any<Map<String, String>>()) }
+
+        every { apiMock.exchangeToken("SucceedingCode", any(), any()) }.returns(authResponse)
+        auth.handleHostedLoginCallback("SucceedingCode", webView)
+        verify(timeout = 1_000) { credentialManagerMock.clearPendingOAuth(null) }
+
+        auth.handleHostedLoginCallback("FailingAgainCode", webView)
+        verify(timeout = 1_000, exactly = 2) { webView.loadUrl(any(), any<Map<String, String>>()) }
+        verify(exactly = 0) { webView.loadData(any(), any(), any()) }
+    }
+
+    @Test
+    fun `handleHostedLoginCallback failure without a webview does not use up the relogin window`() {
+        val webView = stubFailingExchangeWithWebViewRelogin()
+
+        auth.handleHostedLoginCallback("HostedCode", activity = mockActivity, callback = {})
+        verify(timeout = 1_000) { apiMock.exchangeToken("HostedCode", any(), any()) }
+
+        auth.handleHostedLoginCallback("EmbeddedCode", webView)
+
+        verify(timeout = 1_000, exactly = 1) { webView.loadUrl(any(), any<Map<String, String>>()) }
+        verify(exactly = 0) { webView.loadData(any(), any(), any()) }
     }
 
     @Test

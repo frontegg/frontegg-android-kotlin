@@ -5,8 +5,10 @@ fun generateErrorPage(
     message: String,
     @Suppress("UNUSED_PARAMETER") status: Int? = null,
     @Suppress("UNUSED_PARAMETER") error: String? = null,
-    url: String? = null
+    url: String? = null,
+    autoRetry: Boolean = true,
 ): String {
+    val autoRetryScript = if (autoRetry) "setTimeout(retry, 4000);" else ""
     return """
         <html lang="en"><head>
   <meta charset="UTF-8">
@@ -431,9 +433,7 @@ body {
       window.location.replace("${url?.replace("\"", "\\\"")}");
     }
     
-    setTimeout(function() {
-      retry();
-    }, 4000);
+    $autoRetryScript
 </script>
   <div class="content">
     <div class="frame-1000005862">
