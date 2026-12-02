@@ -96,6 +96,7 @@ class AuthenticationActivity : FronteggBaseActivity() {
                         code,
                         webView = null,
                         activity = this,
+                        state = intentUrl.getQueryParameter("state"),
                         callback = {
                             if (storage.useChromeCustomTabs && storage.isEmbeddedMode) {
                                 EmbeddedAuthActivity.afterAuthentication(this)

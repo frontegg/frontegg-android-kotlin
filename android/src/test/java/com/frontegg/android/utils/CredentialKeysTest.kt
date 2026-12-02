@@ -39,7 +39,7 @@ class CredentialKeysTest {
 
     @Test
     fun `enum has expected number of values`() {
-        assertEquals(5, CredentialKeys.values().size)
+        assertEquals(6, CredentialKeys.values().size)
     }
 
     @Test
@@ -48,6 +48,7 @@ class CredentialKeysTest {
         assert(keyNames.contains("ACCESS_TOKEN"))
         assert(keyNames.contains("REFRESH_TOKEN"))
         assert(keyNames.contains("CODE_VERIFIER"))
+        assert(keyNames.contains("PENDING_OAUTH_VERIFIERS"))
         assert(keyNames.contains("SELECTED_REGION"))
         assert(keyNames.contains("CURRENT_TENANT_ID"))
     }

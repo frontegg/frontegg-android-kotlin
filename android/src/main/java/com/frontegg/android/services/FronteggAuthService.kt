@@ -8,6 +8,8 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Base64
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -38,6 +40,7 @@ import com.frontegg.android.utils.RequestQueue
 import com.frontegg.android.utils.RequestPriority
 import com.frontegg.android.utils.SessionTracker
 import com.frontegg.android.utils.calculateTimerOffset
+import com.frontegg.android.utils.generateErrorPage
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -111,8 +114,7 @@ class FronteggAuthService(
 
     companion object {
         private val TAG = FronteggAuth::class.java.simpleName
-
-
+        private const val FAILED_EXCHANGE_RELOGIN_WINDOW_MS = 30_000L
     }
 
     override val accessToken = FronteggState.accessToken
@@ -137,6 +139,7 @@ class FronteggAuthService(
     private val exchangeTokenDedupLock = Any()
     @Volatile private var inFlightExchangeCode: String? = null
     private val recentlyHandledExchangeCodes: LinkedHashSet<String> = LinkedHashSet()
+    @Volatile private var lastFailedExchangeReloginAt: Long? = null
     
     init {
         networkGate.setFronteggBaseUrl(api.getServerUrl())
@@ -1472,6 +1475,7 @@ class FronteggAuthService(
         activity: Activity? = null,
         callback: (() -> Unit)? = null,
         redirectUrlOverride: String? = null,
+        state: String? = null,
     ): Boolean {
         if (stepUpAuthenticator.handleHostedLoginCallback(activity)) {
             return false
@@ -1486,7 +1490,7 @@ class FronteggAuthService(
             inFlightExchangeCode = code
         }
 
-        val codeVerifier = credentialManager.getCodeVerifier()
+        val codeVerifier = credentialManager.resolveCodeVerifier(state)
         val redirectUrl = redirectUrlOverride ?: Constants.oauthCallbackUrl(baseUrl)
 
         if (codeVerifier == null) {
@@ -1500,6 +1504,7 @@ class FronteggAuthService(
             try {
                 val data = api.exchangeToken(code, redirectUrl, codeVerifier)
                 if (data != null) {
+                    lastFailedExchangeReloginAt = null
                     setCredentials(data.access_token, data.refresh_token)
 
                     if (callback != null) {
@@ -1515,6 +1520,7 @@ class FronteggAuthService(
                 Log.e(TAG, "handleHostedLoginCallback failed", e)
                 handleFailedTokenExchange(webView, activity, callback)
             } finally {
+                credentialManager.clearPendingOAuth(state)
                 synchronized(exchangeTokenDedupLock) {
                     if (inFlightExchangeCode == code) inFlightExchangeCode = null
                     recentlyHandledExchangeCodes.add(code)
@@ -1540,16 +1546,43 @@ class FronteggAuthService(
         activity: Activity?,
         callback: (() -> Unit)?
     ) {
+        val reloginAllowed = claimFailedExchangeRelogin()
         if (webView != null) {
             val authorizeUrl =
                 AuthorizeUrlGeneratorProvider.getAuthorizeUrlGenerator(credentialManager.context)
             val url = authorizeUrl.generate()
             withContext(mainDispatcher) {
-                webView.loadUrl(url.first, AppIdHeaderHelper.getHeaders())
+                if (reloginAllowed) {
+                    webView.loadUrl(url.first, AppIdHeaderHelper.getHeaders())
+                } else {
+                    Log.w(TAG, "Token exchange failed again; showing the error page instead of restarting login")
+                    showFailedExchangeErrorPage(webView, url.first)
+                }
             }
-        } else if (activity != null && callback == null) {
+        } else if (activity != null && callback == null && reloginAllowed) {
             login(activity)
         }
+    }
+
+    private fun claimFailedExchangeRelogin(): Boolean {
+        synchronized(exchangeTokenDedupLock) {
+            val now = SystemClock.elapsedRealtime()
+            val previousRelogin = lastFailedExchangeReloginAt
+            if (previousRelogin != null && now - previousRelogin < FAILED_EXCHANGE_RELOGIN_WINDOW_MS) {
+                return false
+            }
+            lastFailedExchangeReloginAt = now
+            return true
+        }
+    }
+
+    private fun showFailedExchangeErrorPage(webView: WebView, retryUrl: String) {
+        val errorPage = generateErrorPage(
+            "Sign-in could not be completed. Please try again.",
+            url = retryUrl,
+        )
+        val encodedPage = Base64.encodeToString(errorPage.toByteArray(), Base64.NO_PADDING)
+        webView.loadData(encodedPage, "text/html", "base64")
     }
 
     private fun getDomainCookie(siteName: String): String? {

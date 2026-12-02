@@ -625,7 +625,8 @@ class FronteggWebClient(
 
         if ((context.fronteggAuth as FronteggAuthService).handleHostedLoginCallback(
                 code,
-                webView
+                webView,
+                state = querySanitizer.getValue("state")
             )
         ) {
             return true

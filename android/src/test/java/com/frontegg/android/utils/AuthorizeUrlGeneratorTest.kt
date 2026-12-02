@@ -8,7 +8,9 @@ import com.frontegg.android.services.FronteggAppService
 import com.frontegg.android.services.FronteggAuthService
 import com.frontegg.android.services.FronteggInnerStorage
 import com.frontegg.android.services.StorageProvider
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkClass
 import io.mockk.mockkObject
@@ -52,6 +54,7 @@ class AuthorizeUrlGeneratorTest {
         every { StorageProvider.getInnerStorage() }.returns(mockStorage)
 
         every { credentialManager.saveCodeVerifier(any()) }.returns(true)
+        every { credentialManager.registerPendingOAuth(any(), any()) } just Runs
 
         authorizeUrlGenerator = AuthorizeUrlGenerator(mockContext)
     }
@@ -204,10 +207,20 @@ class AuthorizeUrlGeneratorTest {
     }
 
     @Test
-    fun `generate without preserveCodeVerifier should call credentialManager_saveCodeVerifier`() {
-        authorizeUrlGenerator.generate(preserveCodeVerifier = false)
+    fun `generate registers the url state with the code verifier it returns`() {
+        val (url, codeVerifier) = authorizeUrlGenerator.generate(preserveCodeVerifier = false)
+        val state = Uri.parse(url).getQueryParameter("state")
 
-        verify { credentialManager.saveCodeVerifier(any()) }
+        assert(!state.isNullOrEmpty())
+        verify { credentialManager.registerPendingOAuth(state!!, codeVerifier) }
+    }
+
+    @Test
+    fun `generate uses a different state for each authorize url`() {
+        val firstState = Uri.parse(authorizeUrlGenerator.generate().first).getQueryParameter("state")
+        val secondState = Uri.parse(authorizeUrlGenerator.generate().first).getQueryParameter("state")
+
+        assert(firstState != secondState)
     }
 
     @Test

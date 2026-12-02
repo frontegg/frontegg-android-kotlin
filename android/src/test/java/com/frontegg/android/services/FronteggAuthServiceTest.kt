@@ -2,6 +2,7 @@ package com.frontegg.android.services
 
 import android.app.Activity
 import android.content.Context
+import android.util.Base64
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -40,7 +41,9 @@ import com.frontegg.android.utils.RequestQueue
 import io.mockk.mockkClass
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
@@ -445,7 +448,7 @@ class FronteggAuthServiceTest {
     @Test
     fun `handleHostedLoginCallback should return false if codeVerifier is null`() {
         every { stepUpAuthenticator.handleHostedLoginCallback(any()) } returns false
-        every { credentialManagerMock.getCodeVerifier() }.returns(null)
+        every { credentialManagerMock.resolveCodeVerifier(any()) }.returns(null)
         every { storageMock.packageName }.returns("dem.test.com")
         every { storageMock.useAssetsLinks }.returns(true)
 
@@ -457,7 +460,7 @@ class FronteggAuthServiceTest {
     @Test
     fun `handleHostedLoginCallback should return true if codeVerifier is not null`() {
         every { stepUpAuthenticator.handleHostedLoginCallback(any()) } returns false
-        every { credentialManagerMock.getCodeVerifier() }.returns("TestCodeVerifier")
+        every { credentialManagerMock.resolveCodeVerifier(any()) }.returns("TestCodeVerifier")
         every { storageMock.packageName }.returns("dem.test.com")
         every { storageMock.useAssetsLinks }.returns(true)
         every { apiMock.exchangeToken(any(), any(), any()) }.returns(authResponse)
@@ -470,7 +473,7 @@ class FronteggAuthServiceTest {
 
     @Test
     fun `handleHostedLoginCallback should call callback if data is not null`() = runBlocking {
-        every { credentialManagerMock.getCodeVerifier() }.returns("TestCodeVerifier")
+        every { credentialManagerMock.resolveCodeVerifier(any()) }.returns("TestCodeVerifier")
         every { storageMock.packageName }.returns("dem.test.com")
         every { storageMock.useAssetsLinks }.returns(true)
 
@@ -490,8 +493,9 @@ class FronteggAuthServiceTest {
 
     @Test
     fun `handleHostedLoginCallback should call login if data is null and activity is not null and callback is null`() {
-        every { credentialManagerMock.getCodeVerifier() }.returns("TestCodeVerifier")
+        every { credentialManagerMock.resolveCodeVerifier(any()) }.returns("TestCodeVerifier")
         every { credentialManagerMock.saveCodeVerifier(any()) }.returns(true)
+        every { credentialManagerMock.clearPendingOAuth(any()) } just Runs
 
         every { storageMock.packageName }.returns("dem.test.com")
         every { storageMock.useAssetsLinks }.returns(true)
@@ -514,6 +518,52 @@ class FronteggAuthServiceTest {
 
         verify(timeout = 1_000) { EmbeddedAuthActivity.authenticate(any(), any(), any(), any()) }
         assert(result)
+    }
+
+    @Test
+    fun `handleHostedLoginCallback exchanges the code with the verifier registered for its state`() {
+        every { stepUpAuthenticator.handleHostedLoginCallback(any()) } returns false
+        every { credentialManagerMock.resolveCodeVerifier("StateA") }.returns("VerifierA")
+        every { credentialManagerMock.clearPendingOAuth(any()) } just Runs
+        every { storageMock.packageName }.returns("dem.test.com")
+        every { storageMock.useAssetsLinks }.returns(true)
+        every { apiMock.exchangeToken(any(), any(), any()) }.returns(authResponse)
+        every { credentialManagerMock.save(any(), any(), any()) }.returns(true)
+        every { apiMock.me() }.returns(mockk<User>(relaxed = true))
+
+        auth.handleHostedLoginCallback("CodeForStateA", state = "StateA")
+
+        verify(timeout = 1_000) { apiMock.exchangeToken("CodeForStateA", any(), "VerifierA") }
+        verify(timeout = 1_000) { credentialManagerMock.clearPendingOAuth("StateA") }
+    }
+
+    @Test
+    fun `handleHostedLoginCallback shows the error page instead of restarting login after a second failed exchange`() {
+        every { stepUpAuthenticator.handleHostedLoginCallback(any()) } returns false
+        every { credentialManagerMock.resolveCodeVerifier(any()) }.returns("StaleVerifier")
+        every { credentialManagerMock.clearPendingOAuth(any()) } just Runs
+        every { storageMock.packageName }.returns("dem.test.com")
+        every { storageMock.useAssetsLinks }.returns(true)
+        every { apiMock.exchangeToken(any(), any(), any()) }.returns(null)
+
+        val mockAuthorizeUrl = mockkClass(AuthorizeUrlGenerator::class)
+        every { mockAuthorizeUrl.generate() }.returns(Pair("https://authorize.url", "Verifier"))
+        mockkObject(AuthorizeUrlGeneratorProvider)
+        every { AuthorizeUrlGeneratorProvider.getAuthorizeUrlGenerator(any()) }.returns(mockAuthorizeUrl)
+
+        mockkStatic(Base64::class)
+        every { Base64.encodeToString(any(), any()) }.returns("ErrorPage")
+        val webView = mockk<WebView>(relaxed = true)
+
+        auth.handleHostedLoginCallback("FirstCode", webView)
+        verify(timeout = 1_000) { webView.loadUrl("https://authorize.url", any<Map<String, String>>()) }
+
+        auth.handleHostedLoginCallback("SecondCode", webView)
+        verify(timeout = 1_000) { webView.loadData("ErrorPage", "text/html", "base64") }
+
+        auth.handleHostedLoginCallback("ThirdCode", webView)
+        verify(timeout = 1_000, exactly = 2) { webView.loadData("ErrorPage", "text/html", "base64") }
+        verify(exactly = 1) { webView.loadUrl(any(), any<Map<String, String>>()) }
     }
 
     @Test
