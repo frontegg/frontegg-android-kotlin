@@ -1482,6 +1482,26 @@ class FronteggAuthServiceTest {
     }
 
     @Test
+    fun `refreshTokenAndWait stops loading when a rejected refresh token ends an offline session`() = runBlocking {
+        every { credentialManagerMock.clear(any()) } returns Unit
+        every { credentialManagerMock.clearOfflineUser() } returns true
+        every { NetworkGate.isNetworkLikelyGood(any()) } returns true
+        every { apiMock.evictIdleConnections() } returns Unit
+        every { apiMock.refreshToken(any()) } throws FailedToAuthenticateException(error = "401")
+        auth.accessToken.value = "offline-access-token"
+        auth.refreshToken.value = "expired-refresh-token"
+        auth.isAuthenticated.value = true
+        auth.isLoading.value = true
+
+        val refreshed = withTimeout(5_000) { auth.refreshTokenAndWait() }
+
+        assert(!refreshed)
+        assert(!auth.isAuthenticated.value)
+        assert(!auth.isLoading.value) { "isLoading must clear when the session ends, or the login button stays disabled" }
+        verify { credentialManagerMock.clear(any()) }
+    }
+
+    @Test
     fun `setCredentials does not reconcile to cached per-user tenant on fresh post-logout login`() {
         // FR-24632: same human / same user.id with memberships in tenants A and B.
         // Customer logs in under A, logs out, logs back in under B (e.g. via

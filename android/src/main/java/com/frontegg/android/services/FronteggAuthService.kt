@@ -1386,6 +1386,7 @@ class FronteggAuthService(
         this.accessToken.value = null
         this.user.value = null
         this.isAuthenticated.value = false
+        this.isLoading.value = false
         setOfflineMode(false)
         credentialManager.clearOfflineUser()
 
@@ -1685,7 +1686,6 @@ class FronteggAuthService(
                             // Non-network error, logout
                             Log.e(TAG, "Non-network error during token refresh, clearing credentials")
                             clearCredentials()
-                            isLoading.value = false
                         }
                         initializing.value = false
                     }
@@ -1713,7 +1713,6 @@ class FronteggAuthService(
                     } else {
                         // Other error, logout
                         clearCredentials()
-                        isLoading.value = false
                     }
                     initializing.value = false
                 }
