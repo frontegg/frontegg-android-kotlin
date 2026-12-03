@@ -271,6 +271,57 @@ class CredentialManagerTest {
     }
 
     @Test
+    fun `resolveCodeVerifier returns the verifier registered for the state after another login overwrote the last one`() {
+        credentialManager.registerPendingOAuth("StateA", "VerifierA")
+        credentialManager.registerPendingOAuth("StateB", "VerifierB")
+
+        assert(credentialManager.resolveCodeVerifier("StateA") == "VerifierA")
+        assert(credentialManager.resolveCodeVerifier("StateB") == "VerifierB")
+        credentialManager.clear()
+    }
+
+    @Test
+    fun `resolveCodeVerifier falls back to the last verifier when the state is unknown or missing`() {
+        credentialManager.registerPendingOAuth("StateA", "VerifierA")
+        credentialManager.registerPendingOAuth("StateB", "VerifierB")
+
+        assert(credentialManager.resolveCodeVerifier("UnknownState") == "VerifierB")
+        assert(credentialManager.resolveCodeVerifier(null) == "VerifierB")
+        credentialManager.clear()
+    }
+
+    @Test
+    fun `clearPendingOAuth removes only that state`() {
+        credentialManager.registerPendingOAuth("StateA", "VerifierA")
+        credentialManager.registerPendingOAuth("StateB", "VerifierB")
+
+        credentialManager.clearPendingOAuth("StateA")
+
+        assert(credentialManager.resolveCodeVerifier("StateA") == "VerifierB")
+        assert(credentialManager.resolveCodeVerifier("StateB") == "VerifierB")
+        credentialManager.clear()
+    }
+
+    @Test
+    fun `registerPendingOAuth keeps only the most recent states`() {
+        (1..11).forEach { credentialManager.registerPendingOAuth("State$it", "Verifier$it") }
+        credentialManager.saveCodeVerifier("LastVerifier")
+
+        assert(credentialManager.resolveCodeVerifier("State1") == "LastVerifier")
+        assert(credentialManager.resolveCodeVerifier("State2") == "Verifier2")
+        credentialManager.clear()
+    }
+
+    @Test
+    fun `clear removes pending OAuth states`() {
+        credentialManager.registerPendingOAuth("StateA", "VerifierA")
+
+        credentialManager.clear()
+
+        assert(credentialManager.resolveCodeVerifier("StateA") == null)
+    }
+
+    @Test
     fun `getCodeVerifier should return null if saveCodeVerifier was not called before`() {
         val result = credentialManager.getCodeVerifier()
 

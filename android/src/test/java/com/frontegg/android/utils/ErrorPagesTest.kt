@@ -46,4 +46,17 @@ class ErrorPagesTest {
         assertFalse(html.isBlank())
         assertTrue(html.contains("</html>"))
     }
+
+    @Test
+    fun `generateErrorPage retries automatically by default`() {
+        val html = generateErrorPage(message = "test", url = "https://example.com/retry")
+        assertTrue(html.contains("setTimeout(retry, 4000);"))
+    }
+
+    @Test
+    fun `generateErrorPage without autoRetry waits for the Try again button`() {
+        val html = generateErrorPage(message = "test", url = "https://example.com/retry", autoRetry = false)
+        assertFalse(html.contains("setTimeout"))
+        assertTrue(html.contains("onclick=\"retry()\""))
+    }
 }

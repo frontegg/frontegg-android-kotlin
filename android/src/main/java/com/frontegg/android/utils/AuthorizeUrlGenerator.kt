@@ -19,6 +19,7 @@ class AuthorizeUrlGenerator(
         // PKCE code-verifier length. RFC 7636 §4.1 allows 43–128 characters;
         // 64 gives a comfortable ~380 bits of entropy over the 62-char alphabet.
         private const val CODE_VERIFIER_LENGTH = 64
+        private const val STATE_LENGTH = 32
     }
 
     private var storage = StorageProvider.getInnerStorage()
@@ -76,14 +77,15 @@ class AuthorizeUrlGenerator(
     ): Pair<String, String> {
         val nonce = createRandomString()
 
+        val state = createRandomString(STATE_LENGTH)
+
         val codeVerifier: String = if (preserveCodeVerifier == true) {
             credentialManager.getCodeVerifier()!!
         } else {
             // RFC 7636 §4.1 requires a 43–128 character code verifier.
-            val code = createRandomString(CODE_VERIFIER_LENGTH)
-            credentialManager.saveCodeVerifier(code)
-            code
+            createRandomString(CODE_VERIFIER_LENGTH)
         }
+        credentialManager.registerPendingOAuth(state, codeVerifier)
 
         val codeChallenge = generateCodeChallenge(codeVerifier)
 
@@ -99,6 +101,7 @@ class AuthorizeUrlGenerator(
             .appendQueryParameter("code_challenge", codeChallenge)
             .appendQueryParameter("code_challenge_method", "S256")
             .appendQueryParameter("nonce", nonce)
+            .appendQueryParameter("state", state)
 
 
         if (stepUp == true) {

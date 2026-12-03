@@ -11,6 +11,7 @@ import androidx.security.crypto.MasterKey
 import com.frontegg.android.models.User
 import com.frontegg.android.utils.CredentialKeys
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -23,6 +24,8 @@ open class CredentialManager(val context: Context) {
         private val TAG = CredentialManager::class.java.simpleName
         private const val KEY_LAST_TENANT_ID_PREFIX = "last_tenant_id_user_"
         private const val KEY_OFFLINE_USER = "user_me"
+        private const val MAX_PENDING_OAUTH_VERIFIERS = 10
+        private val pendingOAuthLock = Any()
     }
 
     private var sp: SharedPreferences;
@@ -195,8 +198,13 @@ open class CredentialManager(val context: Context) {
         return "${key}_tenant_$tenantId"
     }
 
+    private fun isGlobalKey(key: CredentialKeys): Boolean =
+        key == CredentialKeys.CURRENT_TENANT_ID ||
+            key == CredentialKeys.CODE_VERIFIER ||
+            key == CredentialKeys.PENDING_OAUTH_VERIFIERS
+
     fun save(key: CredentialKeys, value: String, tenantId: String? = null): Boolean {
-        if (key == CredentialKeys.CURRENT_TENANT_ID || key == CredentialKeys.CODE_VERIFIER) {
+        if (isGlobalKey(key)) {
             with(sp.edit()) {
                 putString(key.toString(), value)
                 apply()
@@ -216,7 +224,7 @@ open class CredentialManager(val context: Context) {
 
 
     fun get(key: CredentialKeys, tenantId: String? = null): String? {
-        if (key == CredentialKeys.CURRENT_TENANT_ID || key == CredentialKeys.CODE_VERIFIER) {
+        if (isGlobalKey(key)) {
             return sp.getString(key.toString(), null)
         }
         
@@ -239,6 +247,7 @@ open class CredentialManager(val context: Context) {
                 remove(getTenantScopedKey(CredentialKeys.REFRESH_TOKEN, effectiveTenantId))
             } else {
                 remove(CredentialKeys.CODE_VERIFIER.toString())
+                remove(CredentialKeys.PENDING_OAUTH_VERIFIERS.toString())
                 remove(CredentialKeys.ACCESS_TOKEN.toString())
                 remove(CredentialKeys.REFRESH_TOKEN.toString())
                 remove(CredentialKeys.CURRENT_TENANT_ID.toString())
@@ -285,6 +294,7 @@ open class CredentialManager(val context: Context) {
                     remove(refreshTokenKey)
                 }
                 remove(CredentialKeys.CODE_VERIFIER.toString())
+                remove(CredentialKeys.PENDING_OAUTH_VERIFIERS.toString())
                 remove(CredentialKeys.CURRENT_TENANT_ID.toString())
                 if (selectedRegion != null) {
                     putString(CredentialKeys.SELECTED_REGION.toString(), selectedRegion)
@@ -304,6 +314,50 @@ open class CredentialManager(val context: Context) {
 
     fun saveCodeVerifier(codeVerifier: String): Boolean {
         return this.save(CredentialKeys.CODE_VERIFIER, codeVerifier)
+    }
+
+    fun registerPendingOAuth(state: String, codeVerifier: String) {
+        synchronized(pendingOAuthLock) {
+            val verifiersByState = getPendingOAuthVerifiers()
+            verifiersByState.remove(state)
+            verifiersByState[state] = codeVerifier
+            while (verifiersByState.size > MAX_PENDING_OAUTH_VERIFIERS) {
+                verifiersByState.remove(verifiersByState.keys.first())
+            }
+            with(sp.edit()) {
+                putString(CredentialKeys.PENDING_OAUTH_VERIFIERS.toString(), gson.toJson(verifiersByState))
+                putString(CredentialKeys.CODE_VERIFIER.toString(), codeVerifier)
+                apply()
+            }
+        }
+    }
+
+    fun resolveCodeVerifier(state: String?): String? {
+        synchronized(pendingOAuthLock) {
+            val verifierForState = state?.let { getPendingOAuthVerifiers()[it] }
+            return verifierForState ?: getCodeVerifier()
+        }
+    }
+
+    fun clearPendingOAuth(state: String?) {
+        if (state == null) return
+        synchronized(pendingOAuthLock) {
+            val verifiersByState = getPendingOAuthVerifiers()
+            if (verifiersByState.remove(state) != null) {
+                save(CredentialKeys.PENDING_OAUTH_VERIFIERS, gson.toJson(verifiersByState))
+            }
+        }
+    }
+
+    private fun getPendingOAuthVerifiers(): LinkedHashMap<String, String> {
+        val storedJson = get(CredentialKeys.PENDING_OAUTH_VERIFIERS) ?: return LinkedHashMap()
+        return try {
+            val parsed = JsonParser.parseString(storedJson).asJsonObject
+            parsed.entrySet().associateTo(LinkedHashMap()) { it.key to it.value.asString }
+        } catch (e: Exception) {
+            Log.w(TAG, "Discarding unreadable pending OAuth verifiers", e)
+            LinkedHashMap()
+        }
     }
 
 

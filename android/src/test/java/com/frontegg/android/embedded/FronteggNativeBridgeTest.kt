@@ -9,6 +9,8 @@ import com.frontegg.android.services.FronteggInnerStorage
 import com.frontegg.android.services.FronteggState
 import com.frontegg.android.services.StorageProvider
 import io.mockk.every
+import io.mockk.just
+import io.mockk.Runs
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
@@ -54,6 +56,7 @@ class FronteggNativeBridgeTest {
         every { auth.baseUrl } returns baseUrl
         every { auth.credentialManager } returns credentialManager
         every { credentialManager.saveCodeVerifier(any()) } returns true
+        every { credentialManager.registerPendingOAuth(any(), any()) } just Runs
 
         val app = mockk<FronteggApp>()
         every { app.auth } returns auth
