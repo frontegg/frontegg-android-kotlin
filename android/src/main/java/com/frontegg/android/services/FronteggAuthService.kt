@@ -1389,6 +1389,7 @@ class FronteggAuthService(
         this.accessToken.value = null
         this.user.value = null
         this.isAuthenticated.value = false
+        this.isLoading.value = false
         setOfflineMode(false)
         credentialManager.clearOfflineUser()
 
