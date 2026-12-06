@@ -65,6 +65,40 @@ class PKCEUtilsTest {
     }
 
     @Test
+    fun `generateCodeVerifier complies with RFC 7636 length and charset`() {
+        repeat(100) {
+            val verifier = PKCEUtils.generateCodeVerifier()
+
+            assert(verifier.length in 43..128) { "length was ${verifier.length}" }
+            assert(verifier.matches(Regex("^[A-Za-z0-9]+$"))) { "unexpected characters in $verifier" }
+        }
+    }
+
+    @Test
+    fun `generateSecureRandomString returns the requested length of alphanumeric characters`() {
+        val randomString = PKCEUtils.generateSecureRandomString(32)
+
+        assert(randomString.length == 32)
+        assert(randomString.matches(Regex("^[A-Za-z0-9]+$")))
+    }
+
+    @Test
+    fun `generateCodeVerifier does not repeat across many calls`() {
+        val verifiers = (1..1000).map { PKCEUtils.generateCodeVerifier() }.toSet()
+
+        assert(verifiers.size == 1000)
+    }
+
+    @Test
+    fun `generateCodeChallenge matches the RFC 7636 appendix B example`() {
+        val verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+
+        val challenge = PKCEUtils.generateCodeChallenge(verifier)
+
+        assert(challenge == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+    }
+
+    @Test
     fun `generateCodeChallenge returns non-empty string for valid input`() {
         val verifier = "test-code-verifier"
         val challenge = PKCEUtils.generateCodeChallenge(verifier)
