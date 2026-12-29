@@ -95,6 +95,34 @@ class EmbeddedE2ETests : EmbeddedE2ETestCase() {
     }
 
     @Test
+    fun testBuiltInAuthenticatorMfaRequestsEnrolledCredential() {
+        val email = "test@frontegg.com"
+        val credentialId = LocalMockAuthServer.BUILT_IN_AUTHENTICATOR_CREDENTIAL_ID
+        val passkeyListener = FakePasskeyListener(credentialId)
+        mock.configureMfa(email, "webauthn")
+        launchApp(resetState = true)
+        waitForDesc("LoginPageRoot", 120_000)
+        tapDesc("E2EEmbeddedPasswordButton")
+        waitForWebElement("e2e-password-submit", 120_000)
+        installPasskeyListener(passkeyListener)
+        clickWebElement("e2e-password-submit")
+
+        waitForWebElement("e2e-mfa-built-in-authenticator", 60_000)
+        clickWebElement("e2e-mfa-built-in-authenticator")
+        waitForPasskeyRequest(passkeyListener)
+
+        assertEquals(listOf(credentialId), passkeyListener.requestedCredentialIds.toList())
+        waitForUserEmail(email, timeoutMs = 120_000)
+    }
+
+    private fun waitForPasskeyRequest(passkeyListener: FakePasskeyListener) {
+        val deadline = System.currentTimeMillis() + 30_000
+        while (passkeyListener.requestedCredentialIds.isEmpty() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(250)
+        }
+    }
+
+    @Test
     fun testRequestAuthorizeFlow() {
         launchApp(resetState = true)
         waitForDesc("LoginPageRoot", 120_000)

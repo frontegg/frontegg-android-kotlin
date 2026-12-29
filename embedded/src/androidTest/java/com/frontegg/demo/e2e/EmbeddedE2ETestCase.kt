@@ -16,8 +16,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import androidx.webkit.WebViewCompat
 import java.util.regex.Pattern
 import com.frontegg.android.EmbeddedAuthActivity
+import com.frontegg.android.embedded.PasskeyWebListener
+import com.frontegg.android.fronteggAuth
 import com.frontegg.android.services.GoogleIdTokenSource
 import com.frontegg.android.services.GoogleIdTokenSourceProvider
 import com.frontegg.demo.App
@@ -875,6 +878,22 @@ open class EmbeddedE2ETestCase {
         mockkObject(GoogleIdTokenSourceProvider)
         googleIdTokenSourceFaked = true
         every { GoogleIdTokenSourceProvider.getGoogleIdTokenSource(any()) } returns source
+    }
+
+    /** Replaces the SDK's passkey listener in the open login WebView, starting with the next page load. */
+    protected fun installPasskeyListener(listener: FakePasskeyListener) {
+        instrumentation.runOnMainSync {
+            val loginWebView = requireNotNull(instrumentation.targetContext.fronteggAuth.webview) {
+                "Login WebView is not open"
+            }
+            WebViewCompat.removeWebMessageListener(loginWebView, PasskeyWebListener.INTERFACE_NAME)
+            WebViewCompat.addWebMessageListener(
+                loginWebView,
+                PasskeyWebListener.INTERFACE_NAME,
+                setOf("*"),
+                listener,
+            )
+        }
     }
 
     protected fun waitForWebElement(elementId: String, timeoutMs: Long = 30_000) {

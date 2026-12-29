@@ -25,6 +25,12 @@
       "class": "com.frontegg.demo.e2e.EmbeddedE2ETests"
     },
     {
+      "method": "testBuiltInAuthenticatorMfaRequestsEnrolledCredential",
+      "title": "Built-in Authenticator MFA requests the enrolled credential",
+      "description": "Logs in with a password as a user with Built-in Authenticator MFA, taps Built-in Authenticator on the MFA page, and verifies the SDK's passkey bridge passes the enrolled credential id to the native side and the login completes.",
+      "class": "com.frontegg.demo.e2e.EmbeddedE2ETests"
+    },
+    {
       "method": "testRequestAuthorizeFlow",
       "title": "Request authorize flow signs in seeded user",
       "description": "Seeds the request-authorize token, starts the authorize flow, and verifies the seeded signup user is authenticated.",

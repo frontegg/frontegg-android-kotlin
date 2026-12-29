@@ -34,6 +34,7 @@ class LocalMockAuthServer {
         const val GOOGLE_AUTHORIZE_PATH = "/idp/google/authorize"
         const val GOOGLE_ID_TOKEN = "e2e-google-id-token"
         const val GOOGLE_NATIVE_EMAIL = "google-native@frontegg.com"
+        const val BUILT_IN_AUTHENTICATOR_CREDENTIAL_ID = "e2e-built-in_credential-idAA"
         private const val MFA_MOBILE_AUTHENTICATOR_PATH = "/oauth/account/mfa-mobile-authenticator"
         const val USER_SESSIONS_PATH = "/identity/resources/users/sessions/v1/me"
     }
@@ -1174,6 +1175,9 @@ class LocalMockAuthServer {
         val ru = fq(q, "redirect_uri", "")
         val st = fq(q, "state", "")
         val mfaType = fq(q, "mfa_type", "authenticator")
+        if (mfaType == "webauthn") {
+            return builtInAuthenticatorPage(email, ru, st)
+        }
         val label = if (mfaType == "sms") "Enter SMS code" else "Enter authenticator code"
         val b = """<h1>MFA Verification</h1>
             <p id="e2e-mfa-label">$label</p>
@@ -1187,13 +1191,50 @@ class LocalMockAuthServer {
         return html(200, "mfa", b)
     }
 
+    /** Requests the credential the way the login box does: allowCredentials ids are ArrayBuffers. */
+    private fun builtInAuthenticatorPage(email: String, redirectUri: String, oauthState: String): MockResponse {
+        val page = """<h1>MFA Verification</h1>
+            <form id="f" action="/embedded/mfa/verify" method="post">
+            <input type="hidden" name="email" value="${htmlEsc(email)}"/>
+            <input type="hidden" name="redirect_uri" value="${htmlEsc(redirectUri)}"/>
+            <input type="hidden" name="state" value="${htmlEsc(oauthState)}"/>
+            <input type="hidden" id="credential" name="credential_id"/>
+            <button type="button" id="e2e-mfa-built-in-authenticator">Built-in Authenticator</button>
+            </form>
+            <p id="result"></p>
+            <script>
+            const toBuffer = value => Uint8Array.from(
+                atob(value.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0)).buffer;
+            document.getElementById('e2e-mfa-built-in-authenticator').onclick = async () => {
+                try {
+                    const credential = await navigator.credentials.get({publicKey: {
+                        challenge: toBuffer('AAAA'),
+                        rpId: 'localhost',
+                        userVerification: 'required',
+                        allowCredentials: [{
+                            id: toBuffer('$BUILT_IN_AUTHENTICATOR_CREDENTIAL_ID'),
+                            type: 'public-key',
+                            transports: ['internal'],
+                        }],
+                    }});
+                    document.getElementById('credential').value = credential.id;
+                    document.getElementById('f').submit();
+                } catch (error) {
+                    document.getElementById('result').textContent = error.message;
+                }
+            };
+            </script>"""
+        return html(200, "mfa", page)
+    }
+
     private fun mfaVerify(body: String): MockResponse {
         val f = parseForm(body)
         val email = f["email"] ?: ""
         val code = f["code"] ?: ""
         val ru = f["redirect_uri"] ?: ""
         val st = f["state"] ?: ""
-        if (code != "123456") {
+        val isCredentialVerified = f["credential_id"] == BUILT_IN_AUTHENTICATOR_CREDENTIAL_ID
+        if (code != "123456" && !isCredentialVerified) {
             return html(200, "error", """<h1>Error</h1><p id="e2e-error">Invalid MFA code</p>
                 <a href="javascript:history.back()">Try again</a>""")
         }
