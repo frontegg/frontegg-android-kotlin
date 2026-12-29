@@ -76,6 +76,20 @@ class PasskeyWebListenerTest {
         coVerify(exactly = 2) { credentialManagerHandler.getPasskey(any()) }
     }
 
+    @Test
+    fun `navigation cancels the open request so the new page can start one`() {
+        val credential = CompletableDeferred<GetCredentialResponse>()
+        coEvery { credentialManagerHandler.getPasskey(any()) } coAnswers { credential.await() }
+
+        val oldPageReplies = requestPasskey()
+        listener.onPageStarted()
+        val newPageReplies = requestPasskey()
+        credential.complete(GetCredentialResponse(PublicKeyCredential("{\"id\":\"passkey\"}")))
+
+        assertEquals(emptyList<String>(), oldPageReplies)
+        assertEquals(listOf("success"), newPageReplies)
+    }
+
     private fun requestPasskey(): List<String> {
         val replyStatuses = mutableListOf<String>()
         val replyProxy = mockk<JavaScriptReplyProxy>()
