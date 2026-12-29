@@ -1229,14 +1229,18 @@ class LocalMockAuthServer {
             <script>
             const toBuffer = value => Uint8Array.from(
                 atob(value.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0)).buffer;
+            const requestCredential = () => navigator.credentials.get({publicKey: {
+                challenge: toBuffer('AAAA'),
+                rpId: 'localhost',
+                userVerification: 'required',
+                allowCredentials: $allowCredentials,
+            }});
             document.getElementById('e2e-webauthn-continue').onclick = async () => {
                 try {
-                    const credential = await navigator.credentials.get({publicKey: {
-                        challenge: toBuffer('AAAA'),
-                        rpId: 'localhost',
-                        userVerification: 'required',
-                        allowCredentials: $allowCredentials,
-                    }});
+                    const pendingCredential = requestCredential();
+                    // The login box can start a second prompt while the first is open.
+                    requestCredential().catch(() => {});
+                    const credential = await pendingCredential;
                     document.getElementById('credential').value = credential.id;
                     document.getElementById('f').submit();
                 } catch (error) {

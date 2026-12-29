@@ -113,6 +113,7 @@ class EmbeddedE2ETests : EmbeddedE2ETestCase() {
 
         assertEquals(listOf(credentialId), passkeyListener.allowedCredentialIds(request))
         waitForUserEmail(email, timeoutMs = 120_000)
+        assertEquals("Overlapping prompts must send one request", 1, passkeyListener.requests.size)
     }
 
     @Test

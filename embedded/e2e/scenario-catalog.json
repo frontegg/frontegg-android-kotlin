@@ -27,7 +27,7 @@
     {
       "method": "testBuiltInAuthenticatorMfaRequestsEnrolledCredential",
       "title": "Built-in Authenticator MFA requests the enrolled credential",
-      "description": "Logs in with a password as a user with Built-in Authenticator MFA, taps Built-in Authenticator on the MFA page, and verifies the SDK's passkey bridge passes the enrolled credential id to the native side and the login completes.",
+      "description": "Logs in with a password as a user with Built-in Authenticator MFA, taps Built-in Authenticator on the MFA page, and verifies the SDK's passkey bridge passes the enrolled credential id to the native side, sends only one request when two prompts overlap, and the login completes.",
       "class": "com.frontegg.demo.e2e.EmbeddedE2ETests"
     },
     {
