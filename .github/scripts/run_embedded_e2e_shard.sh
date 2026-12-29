@@ -29,7 +29,6 @@ else
 fi
 
 echo "::notice::connectedDebugAndroidTest — $TEST_SPEC"
-echo "Host CPU: $(lscpu | sed -n 's/^Model name: *//p')"
 
 # Without this, a crash that passes on retry leaves no trace of its cause.
 print_crash_log() {
