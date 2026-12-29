@@ -33,8 +33,8 @@ echo "::notice::connectedDebugAndroidTest — $TEST_SPEC"
 # Without this, a crash that passes on retry leaves no trace of its cause.
 print_crash_log() {
   echo "::group::Crash log"
-  adb logcat -d -b crash -t 300 || true
-  adb logcat -d -b main,system \
+  timeout 30 adb logcat -d -b crash -t 300 || true
+  timeout 30 adb logcat -d -b main,system \
     | grep -E "Fatal signal|FATAL EXCEPTION|(Killing|Force stopping|Process) .*(com\.frontegg\.demo|com\.google\.android\.gms\.persistent)" \
     | tail -n 40 || true
   echo "::endgroup::"
