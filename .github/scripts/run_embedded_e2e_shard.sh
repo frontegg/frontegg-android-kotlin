@@ -40,8 +40,8 @@ print_crash_log() {
   echo "::endgroup::"
 }
 
-# Android kills the app if Play services restarts while the app's WebView is reading fonts from it.
-adb shell "echo '_ --disable-features=GMSCoreEmoji,PrefetchFontLookupTables' > /data/local/tmp/webview-command-line"
+# Play services restarts soon after the AVD snapshot loads, and Android then kills the app for using its font provider.
+adb shell pm disable-user --user 0 com.google.android.gms
 
 # Retry loop: up to MAX_ATTEMPTS attempts on failure (handles emulator process crashes,
 # WebView rendering glitches, transient Custom Tab issues). Between attempts, restart
