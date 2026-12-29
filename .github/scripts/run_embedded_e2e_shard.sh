@@ -35,10 +35,23 @@ print_crash_log() {
   echo "::group::Crash log"
   adb logcat -d -b crash -t 300 || true
   adb logcat -d -b main,system \
-    | grep -E "Fatal signal|FATAL EXCEPTION|(Killing|Force stopping|Process) .*com\.frontegg\.demo|depends on provider" \
+    | grep -E "Fatal signal|FATAL EXCEPTION|(Killing|Force stopping|Process) .*(com\.frontegg\.demo|com\.google\.android\.gms\.persistent)" \
     | tail -n 40 || true
   echo "::endgroup::"
 }
+
+# The app's WebView reads fonts from this provider, and Android kills the app if Play services restarts meanwhile.
+disable_play_services_fonts() {
+  adb root
+  sleep 3
+  adb wait-for-device
+  adb shell pm disable com.google.android.gms/.fonts.provider.FontsProvider \
+    || echo "::warning::Could not disable the Play services font provider; the app may be killed mid-test"
+  adb unroot
+  sleep 3
+  adb wait-for-device
+}
+disable_play_services_fonts
 
 # Retry loop: up to MAX_ATTEMPTS attempts on failure (handles emulator process crashes,
 # WebView rendering glitches, transient Custom Tab issues). Between attempts, restart
