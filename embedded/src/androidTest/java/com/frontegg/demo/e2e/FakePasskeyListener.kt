@@ -12,7 +12,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 /** Stands in for the SDK's passkey listener, which needs HTTPS and a credential on the device. */
 class FakePasskeyListener(private val enrolledCredentialId: String) : WebViewCompat.WebMessageListener {
 
-    val requestedCredentialIds = CopyOnWriteArrayList<String>()
+    val requests = CopyOnWriteArrayList<JSONObject>()
 
     override fun onPostMessage(
         view: WebView,
@@ -22,18 +22,23 @@ class FakePasskeyListener(private val enrolledCredentialId: String) : WebViewCom
         replyProxy: JavaScriptReplyProxy,
     ) {
         val request = JSONObject(message.data.orEmpty()).getJSONObject("request")
-        val allowedCredentials = request.getJSONArray("allowCredentials")
-        val credentialIds = (0 until allowedCredentials.length()).map { index ->
-            allowedCredentials.getJSONObject(index).getString("id")
-        }
-        requestedCredentialIds.addAll(credentialIds)
+        requests.add(request)
 
-        val reply = if (enrolledCredentialId in credentialIds) {
+        val credentialIds = allowedCredentialIds(request)
+        val reply = if (credentialIds == null || enrolledCredentialId in credentialIds) {
             listOf("success", assertion(), "get")
         } else {
             listOf("error", "No matching credential", "get")
         }
         replyProxy.postMessage(JSONArray(reply).toString())
+    }
+
+    /** Null when the request allows any credential. */
+    fun allowedCredentialIds(request: JSONObject): List<String>? {
+        val allowedCredentials = request.optJSONArray("allowCredentials") ?: return null
+        return (0 until allowedCredentials.length()).map { index ->
+            allowedCredentials.getJSONObject(index).getString("id")
+        }
     }
 
     private fun assertion(): JSONObject {

@@ -34,7 +34,8 @@ class LocalMockAuthServer {
         const val GOOGLE_AUTHORIZE_PATH = "/idp/google/authorize"
         const val GOOGLE_ID_TOKEN = "e2e-google-id-token"
         const val GOOGLE_NATIVE_EMAIL = "google-native@frontegg.com"
-        const val BUILT_IN_AUTHENTICATOR_CREDENTIAL_ID = "e2e-built-in_credential-idAA"
+        const val WEBAUTHN_CREDENTIAL_ID = "e2e-built-in_credential-idAA"
+        const val PASSKEYS_EMAIL = "passkeys@frontegg.com"
         private const val MFA_MOBILE_AUTHENTICATOR_PATH = "/oauth/account/mfa-mobile-authenticator"
         const val USER_SESSIONS_PATH = "/identity/resources/users/sessions/v1/me"
     }
@@ -284,6 +285,8 @@ class LocalMockAuthServer {
             method == "GET" && path == "/embedded/magic-link/callback" -> magicLinkCallback(q)
             method == "GET" && path == "/embedded/mfa" -> mfaPage(q)
             method == "POST" && path == "/embedded/mfa/verify" -> mfaVerify(body)
+            method == "GET" && path == "/embedded/passkeys" -> passkeysPage(q)
+            method == "POST" && path == "/embedded/webauthn/verify" -> webAuthnVerify(body)
             method == "GET" && path == "/embedded/sms-login" -> smsLoginPage(q)
             method == "POST" && path == "/embedded/sms-login/verify" -> smsLoginVerify(body)
             method == "GET" && path == "/embedded/username-login" -> usernameLoginPage(q)
@@ -425,11 +428,13 @@ class LocalMockAuthServer {
         if (fq(q, "acr_values").isNotEmpty()) return stepUpPreloginStub()
         var email = fq(q, "email", ctx.loginHint)
         if (email.isEmpty()) {
+            val passkeysUrl = "/embedded/passkeys?redirect_uri=${enc(ctx.redirect)}&state=${enc(ctx.origState)}"
             val b =
                 """<h1>Login</h1><form action="/oauth/prelogin" method="get">
                 <input type="hidden" name="state" value="${htmlEsc(hs)}"/>
                 <input type="email" name="email"/><button>Continue</button></form>
                 <button type="button" id="e2e-login-google" onclick="window.FronteggNativeBridge.loginWithSocialLoginProvider('google')">Continue with Google</button>
+                <button type="button" id="e2e-open-passkeys" onclick="window.location.href='$passkeysUrl'">Open passkeys</button>
                 <button type="button" id="e2e-open-sign-up" onclick="window.location.href='/oauth/account/sign-up'">Open sign-up</button>
                 <button type="button" id="e2e-open-activation" onclick="window.location.href='/oauth/account/activate?token=e2e-activation-token'">Open activation</button>
                 <button type="button" id="e2e-open-invitation" onclick="window.location.href='/oauth/account/invitation/accept?token=e2e-invitation-token'">Open invitation</button>"""
@@ -1191,31 +1196,46 @@ class LocalMockAuthServer {
         return html(200, "mfa", b)
     }
 
-    /** Requests the credential the way the login box does: allowCredentials ids are ArrayBuffers. */
+    /** The login box sends allowCredentials ids as ArrayBuffers. */
     private fun builtInAuthenticatorPage(email: String, redirectUri: String, oauthState: String): MockResponse {
-        val page = """<h1>MFA Verification</h1>
-            <form id="f" action="/embedded/mfa/verify" method="post">
+        val allowCredentials =
+            "[{id: toBuffer('$WEBAUTHN_CREDENTIAL_ID'), type: 'public-key', transports: ['internal']}]"
+        return webAuthnPage("Built-in Authenticator", allowCredentials, email, redirectUri, oauthState)
+    }
+
+    /** The login box's Passkeys button sets allowCredentials to undefined. */
+    private fun passkeysPage(q: Map<String, List<String>>): MockResponse {
+        val redirectUri = fq(q, "redirect_uri", "")
+        val oauthState = fq(q, "state", "")
+        return webAuthnPage("Passkeys", "undefined", PASSKEYS_EMAIL, redirectUri, oauthState)
+    }
+
+    private fun webAuthnPage(
+        label: String,
+        allowCredentials: String,
+        email: String,
+        redirectUri: String,
+        oauthState: String,
+    ): MockResponse {
+        val page = """<h1>$label</h1>
+            <form id="f" action="/embedded/webauthn/verify" method="post">
             <input type="hidden" name="email" value="${htmlEsc(email)}"/>
             <input type="hidden" name="redirect_uri" value="${htmlEsc(redirectUri)}"/>
             <input type="hidden" name="state" value="${htmlEsc(oauthState)}"/>
             <input type="hidden" id="credential" name="credential_id"/>
-            <button type="button" id="e2e-mfa-built-in-authenticator">Built-in Authenticator</button>
+            <button type="button" id="e2e-webauthn-continue">$label</button>
             </form>
             <p id="result"></p>
             <script>
             const toBuffer = value => Uint8Array.from(
                 atob(value.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0)).buffer;
-            document.getElementById('e2e-mfa-built-in-authenticator').onclick = async () => {
+            document.getElementById('e2e-webauthn-continue').onclick = async () => {
                 try {
                     const credential = await navigator.credentials.get({publicKey: {
                         challenge: toBuffer('AAAA'),
                         rpId: 'localhost',
                         userVerification: 'required',
-                        allowCredentials: [{
-                            id: toBuffer('$BUILT_IN_AUTHENTICATOR_CREDENTIAL_ID'),
-                            type: 'public-key',
-                            transports: ['internal'],
-                        }],
+                        allowCredentials: $allowCredentials,
                     }});
                     document.getElementById('credential').value = credential.id;
                     document.getElementById('f').submit();
@@ -1224,7 +1244,18 @@ class LocalMockAuthServer {
                 }
             };
             </script>"""
-        return html(200, "mfa", page)
+        return html(200, "webauthn", page)
+    }
+
+    private fun webAuthnVerify(body: String): MockResponse {
+        val form = parseForm(body)
+        if (form["credential_id"] != WEBAUTHN_CREDENTIAL_ID) {
+            return html(400, "error", """<h1>Error</h1><p id="e2e-error">Unknown credential</p>""")
+        }
+        val redirectUri = form["redirect_uri"].orEmpty()
+        val oauthState = form["state"].orEmpty()
+        val authCode = state.issueCode(form["email"].orEmpty(), redirectUri, oauthState)
+        return redir(cb(redirectUri, authCode, oauthState))
     }
 
     private fun mfaVerify(body: String): MockResponse {
@@ -1233,8 +1264,7 @@ class LocalMockAuthServer {
         val code = f["code"] ?: ""
         val ru = f["redirect_uri"] ?: ""
         val st = f["state"] ?: ""
-        val isCredentialVerified = f["credential_id"] == BUILT_IN_AUTHENTICATOR_CREDENTIAL_ID
-        if (code != "123456" && !isCredentialVerified) {
+        if (code != "123456") {
             return html(200, "error", """<h1>Error</h1><p id="e2e-error">Invalid MFA code</p>
                 <a href="javascript:history.back()">Try again</a>""")
         }

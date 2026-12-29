@@ -97,7 +97,7 @@ class EmbeddedE2ETests : EmbeddedE2ETestCase() {
     @Test
     fun testBuiltInAuthenticatorMfaRequestsEnrolledCredential() {
         val email = "test@frontegg.com"
-        val credentialId = LocalMockAuthServer.BUILT_IN_AUTHENTICATOR_CREDENTIAL_ID
+        val credentialId = LocalMockAuthServer.WEBAUTHN_CREDENTIAL_ID
         val passkeyListener = FakePasskeyListener(credentialId)
         mock.configureMfa(email, "webauthn")
         launchApp(resetState = true)
@@ -107,19 +107,39 @@ class EmbeddedE2ETests : EmbeddedE2ETestCase() {
         installPasskeyListener(passkeyListener)
         clickWebElement("e2e-password-submit")
 
-        waitForWebElement("e2e-mfa-built-in-authenticator", 60_000)
-        clickWebElement("e2e-mfa-built-in-authenticator")
-        waitForPasskeyRequest(passkeyListener)
+        waitForWebElement("e2e-webauthn-continue", 60_000)
+        clickWebElement("e2e-webauthn-continue")
+        val request = waitForPasskeyRequest(passkeyListener)
 
-        assertEquals(listOf(credentialId), passkeyListener.requestedCredentialIds.toList())
+        assertEquals(listOf(credentialId), passkeyListener.allowedCredentialIds(request))
         waitForUserEmail(email, timeoutMs = 120_000)
     }
 
-    private fun waitForPasskeyRequest(passkeyListener: FakePasskeyListener) {
+    @Test
+    fun testPasskeysButtonLoginAllowsAnyCredential() {
+        val passkeyListener = FakePasskeyListener(LocalMockAuthServer.WEBAUTHN_CREDENTIAL_ID)
+        launchApp(resetState = true)
+        waitForDesc("LoginPageRoot", 120_000)
+        tapDesc("E2EEmbeddedLoginBoxButton")
+        waitForWebElement("e2e-open-passkeys", 120_000)
+        installPasskeyListener(passkeyListener)
+        clickWebElement("e2e-open-passkeys")
+
+        waitForWebElement("e2e-webauthn-continue", 60_000)
+        clickWebElement("e2e-webauthn-continue")
+        val request = waitForPasskeyRequest(passkeyListener)
+
+        assertFalse(request.has("allowCredentials"))
+        waitForUserEmail(LocalMockAuthServer.PASSKEYS_EMAIL, timeoutMs = 120_000)
+    }
+
+    private fun waitForPasskeyRequest(passkeyListener: FakePasskeyListener): JSONObject {
         val deadline = System.currentTimeMillis() + 30_000
-        while (passkeyListener.requestedCredentialIds.isEmpty() && System.currentTimeMillis() < deadline) {
+        while (passkeyListener.requests.isEmpty() && System.currentTimeMillis() < deadline) {
             Thread.sleep(250)
         }
+        return passkeyListener.requests.firstOrNull()
+            ?: throw AssertionError("The page never sent a passkey request to the native side")
     }
 
     @Test

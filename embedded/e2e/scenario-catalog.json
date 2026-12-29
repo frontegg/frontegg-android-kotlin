@@ -31,6 +31,12 @@
       "class": "com.frontegg.demo.e2e.EmbeddedE2ETests"
     },
     {
+      "method": "testPasskeysButtonLoginAllowsAnyCredential",
+      "title": "Passkeys button login allows any credential",
+      "description": "Opens the login box, logs in with the Passkeys button, and verifies the SDK's passkey bridge sends a request without allowCredentials to the native side and the login completes.",
+      "class": "com.frontegg.demo.e2e.EmbeddedE2ETests"
+    },
+    {
       "method": "testRequestAuthorizeFlow",
       "title": "Request authorize flow signs in seeded user",
       "description": "Seeds the request-authorize token, starts the authorize flow, and verifies the seeded signup user is authenticated.",
