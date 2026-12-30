@@ -37,6 +37,12 @@
       "class": "com.frontegg.demo.e2e.EmbeddedE2ETests"
     },
     {
+      "method": "testPasskeySetupIgnoresSecondRequest",
+      "title": "Passkey setup ignores a second request",
+      "description": "Opens the login box, sets up a passkey with two overlapping requests, and verifies the SDK's passkey bridge sends only one request to the native side and the first setup completes.",
+      "class": "com.frontegg.demo.e2e.EmbeddedE2ETests"
+    },
+    {
       "method": "testRequestAuthorizeFlow",
       "title": "Request authorize flow signs in seeded user",
       "description": "Seeds the request-authorize token, starts the authorize flow, and verifies the seeded signup user is authenticated.",

@@ -162,7 +162,7 @@ jobs:
           echo "::error::sdkmanager install failed after 3 attempts"
           exit 1
 
-      # Not cached: Play services restarts mid-test in an old snapshot, and Android then kills the demo app.
+      # Not cached: Play services restarts more often in an old snapshot, and Android then kills the demo app.
       - name: Create AVD snapshot
         uses: reactivecircus/android-emulator-runner@v2
         with:

@@ -21,14 +21,16 @@ class FakePasskeyListener(private val enrolledCredentialId: String) : WebViewCom
         isMainFrame: Boolean,
         replyProxy: JavaScriptReplyProxy,
     ) {
-        val request = JSONObject(message.data.orEmpty()).getJSONObject("request")
+        val messageData = JSONObject(message.data.orEmpty())
+        val requestType = messageData.getString("type")
+        val request = messageData.getJSONObject("request")
         requests.add(request)
 
         val credentialIds = allowedCredentialIds(request)
         val reply = if (credentialIds == null || enrolledCredentialId in credentialIds) {
-            listOf("success", assertion(), "get")
+            listOf("success", credential(requestType), requestType)
         } else {
-            listOf("error", "No matching credential", "get")
+            listOf("error", "No matching credential", requestType)
         }
         replyProxy.postMessage(JSONArray(reply).toString())
     }
@@ -41,11 +43,13 @@ class FakePasskeyListener(private val enrolledCredentialId: String) : WebViewCom
         }
     }
 
-    private fun assertion(): JSONObject {
-        val response = JSONObject()
-            .put("clientDataJSON", "AAAA")
-            .put("authenticatorData", "AAAA")
-            .put("signature", "AAAA")
+    private fun credential(requestType: String): JSONObject {
+        val response = JSONObject().put("clientDataJSON", "AAAA")
+        if (requestType == "create") {
+            response.put("attestationObject", "AAAA")
+        } else {
+            response.put("authenticatorData", "AAAA").put("signature", "AAAA")
+        }
         return JSONObject()
             .put("id", enrolledCredentialId)
             .put("rawId", enrolledCredentialId)

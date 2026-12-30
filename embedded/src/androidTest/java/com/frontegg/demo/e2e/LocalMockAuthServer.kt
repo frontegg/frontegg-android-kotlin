@@ -286,6 +286,7 @@ class LocalMockAuthServer {
             method == "GET" && path == "/embedded/mfa" -> mfaPage(q)
             method == "POST" && path == "/embedded/mfa/verify" -> mfaVerify(body)
             method == "GET" && path == "/embedded/passkeys" -> passkeysPage(q)
+            method == "GET" && path == "/embedded/passkey-setup" -> passkeySetupPage(q)
             method == "POST" && path == "/embedded/webauthn/verify" -> webAuthnVerify(body)
             method == "GET" && path == "/embedded/sms-login" -> smsLoginPage(q)
             method == "POST" && path == "/embedded/sms-login/verify" -> smsLoginVerify(body)
@@ -429,12 +430,14 @@ class LocalMockAuthServer {
         var email = fq(q, "email", ctx.loginHint)
         if (email.isEmpty()) {
             val passkeysUrl = "/embedded/passkeys?redirect_uri=${enc(ctx.redirect)}&state=${enc(ctx.origState)}"
+            val passkeySetupUrl = "/embedded/passkey-setup?redirect_uri=${enc(ctx.redirect)}&state=${enc(ctx.origState)}"
             val b =
                 """<h1>Login</h1><form action="/oauth/prelogin" method="get">
                 <input type="hidden" name="state" value="${htmlEsc(hs)}"/>
                 <input type="email" name="email"/><button>Continue</button></form>
                 <button type="button" id="e2e-login-google" onclick="window.FronteggNativeBridge.loginWithSocialLoginProvider('google')">Continue with Google</button>
                 <button type="button" id="e2e-open-passkeys" onclick="window.location.href='$passkeysUrl'">Open passkeys</button>
+                <button type="button" id="e2e-open-passkey-setup" onclick="window.location.href='$passkeySetupUrl'">Open passkey setup</button>
                 <button type="button" id="e2e-open-sign-up" onclick="window.location.href='/oauth/account/sign-up'">Open sign-up</button>
                 <button type="button" id="e2e-open-activation" onclick="window.location.href='/oauth/account/activate?token=e2e-activation-token'">Open activation</button>
                 <button type="button" id="e2e-open-invitation" onclick="window.location.href='/oauth/account/invitation/accept?token=e2e-invitation-token'">Open invitation</button>"""
@@ -1200,19 +1203,39 @@ class LocalMockAuthServer {
     private fun builtInAuthenticatorPage(email: String, redirectUri: String, oauthState: String): MockResponse {
         val allowCredentials =
             "[{id: toBuffer('$WEBAUTHN_CREDENTIAL_ID'), type: 'public-key', transports: ['internal']}]"
-        return webAuthnPage("Built-in Authenticator", allowCredentials, email, redirectUri, oauthState)
+        return webAuthnPage("Built-in Authenticator", getCredential(allowCredentials), email, redirectUri, oauthState)
     }
 
     /** The login box's Passkeys button sets allowCredentials to undefined. */
     private fun passkeysPage(q: Map<String, List<String>>): MockResponse {
         val redirectUri = fq(q, "redirect_uri", "")
         val oauthState = fq(q, "state", "")
-        return webAuthnPage("Passkeys", "undefined", PASSKEYS_EMAIL, redirectUri, oauthState)
+        return webAuthnPage("Passkeys", getCredential("undefined"), PASSKEYS_EMAIL, redirectUri, oauthState)
     }
+
+    private fun passkeySetupPage(q: Map<String, List<String>>): MockResponse {
+        val redirectUri = fq(q, "redirect_uri", "")
+        val oauthState = fq(q, "state", "")
+        val createCredential = """navigator.credentials.create({publicKey: {
+                challenge: toBuffer('AAAA'),
+                rp: {id: 'localhost', name: 'E2E'},
+                user: {id: toBuffer('AAAA'), name: '$PASSKEYS_EMAIL', displayName: 'E2E'},
+                pubKeyCredParams: [{type: 'public-key', alg: -7}],
+            }})"""
+        return webAuthnPage("Set up passkey", createCredential, PASSKEYS_EMAIL, redirectUri, oauthState)
+    }
+
+    private fun getCredential(allowCredentials: String): String =
+        """navigator.credentials.get({publicKey: {
+                challenge: toBuffer('AAAA'),
+                rpId: 'localhost',
+                userVerification: 'required',
+                allowCredentials: $allowCredentials,
+            }})"""
 
     private fun webAuthnPage(
         label: String,
-        allowCredentials: String,
+        credentialRequest: String,
         email: String,
         redirectUri: String,
         oauthState: String,
@@ -1229,12 +1252,7 @@ class LocalMockAuthServer {
             <script>
             const toBuffer = value => Uint8Array.from(
                 atob(value.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0)).buffer;
-            const requestCredential = () => navigator.credentials.get({publicKey: {
-                challenge: toBuffer('AAAA'),
-                rpId: 'localhost',
-                userVerification: 'required',
-                allowCredentials: $allowCredentials,
-            }});
+            const requestCredential = () => $credentialRequest;
             document.getElementById('e2e-webauthn-continue').onclick = async () => {
                 try {
                     const pendingCredential = requestCredential();
