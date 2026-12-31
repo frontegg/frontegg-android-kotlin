@@ -244,11 +244,11 @@ class AuthFragment : Fragment() {
             val rt = if (DemoEmbeddedTestMode.isEnabled) {
                 e2eRequestAuthorizeRefreshToken ?: DemoEmbeddedTestMode.REQUEST_AUTHORIZE_REFRESH_TOKEN
             } else {
-                "f3291a85-7cfd-4319-9e24-fab68d3eba1f"
+                "YOUR_REFRESH_TOKEN"
             }
             requireContext().fronteggAuth.requestAuthorize(
                 refreshToken = rt,
-                deviceTokenCookie = if (DemoEmbeddedTestMode.isEnabled) null else "45dee82f-154e-4430-9fbf-951700f77e14"
+                deviceTokenCookie = if (DemoEmbeddedTestMode.isEnabled) null else "YOUR_DEVICE_TOKEN"
             ) { result ->
                 result.onSuccess { user ->
                     Log.d("FronteggAuth", "User authorized: ${user.name}")
