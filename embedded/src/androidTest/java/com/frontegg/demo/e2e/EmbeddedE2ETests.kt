@@ -95,6 +95,74 @@ class EmbeddedE2ETests : EmbeddedE2ETestCase() {
     }
 
     @Test
+    fun testBuiltInAuthenticatorMfaRequestsEnrolledCredential() {
+        val email = "test@frontegg.com"
+        val credentialId = LocalMockAuthServer.WEBAUTHN_CREDENTIAL_ID
+        val passkeyListener = FakePasskeyListener(credentialId)
+        mock.configureMfa(email, "webauthn")
+        launchApp(resetState = true)
+        waitForDesc("LoginPageRoot", 120_000)
+        tapDesc("E2EEmbeddedPasswordButton")
+        waitForWebElement("e2e-password-submit", 120_000)
+        installPasskeyListener(passkeyListener)
+        clickWebElement("e2e-password-submit")
+
+        waitForWebElement("e2e-webauthn-continue", 60_000)
+        clickWebElement("e2e-webauthn-continue")
+        val request = waitForPasskeyRequest(passkeyListener)
+
+        assertEquals(listOf(credentialId), passkeyListener.allowedCredentialIds(request))
+        waitForUserEmail(email, timeoutMs = 120_000)
+        assertEquals("Overlapping prompts must send one request", 1, passkeyListener.requests.size)
+    }
+
+    @Test
+    fun testPasskeysButtonLoginAllowsAnyCredential() {
+        val passkeyListener = FakePasskeyListener(LocalMockAuthServer.WEBAUTHN_CREDENTIAL_ID)
+        launchApp(resetState = true)
+        waitForDesc("LoginPageRoot", 120_000)
+        tapDesc("E2EEmbeddedLoginBoxButton")
+        waitForWebElement("e2e-open-passkeys", 120_000)
+        installPasskeyListener(passkeyListener)
+        clickWebElement("e2e-open-passkeys")
+
+        waitForWebElement("e2e-webauthn-continue", 60_000)
+        clickWebElement("e2e-webauthn-continue")
+        val request = waitForPasskeyRequest(passkeyListener)
+
+        assertFalse(request.has("allowCredentials"))
+        waitForUserEmail(LocalMockAuthServer.PASSKEYS_EMAIL, timeoutMs = 120_000)
+    }
+
+    @Test
+    fun testPasskeySetupIgnoresSecondRequest() {
+        val passkeyListener = FakePasskeyListener(LocalMockAuthServer.WEBAUTHN_CREDENTIAL_ID)
+        launchApp(resetState = true)
+        waitForDesc("LoginPageRoot", 120_000)
+        tapDesc("E2EEmbeddedLoginBoxButton")
+        waitForWebElement("e2e-open-passkey-setup", 120_000)
+        installPasskeyListener(passkeyListener)
+        clickWebElement("e2e-open-passkey-setup")
+
+        waitForWebElement("e2e-webauthn-continue", 60_000)
+        clickWebElement("e2e-webauthn-continue")
+        val request = waitForPasskeyRequest(passkeyListener)
+
+        assertTrue("The page must send a setup request", request.has("pubKeyCredParams"))
+        waitForUserEmail(LocalMockAuthServer.PASSKEYS_EMAIL, timeoutMs = 120_000)
+        assertEquals("Overlapping setups must send one request", 1, passkeyListener.requests.size)
+    }
+
+    private fun waitForPasskeyRequest(passkeyListener: FakePasskeyListener): JSONObject {
+        val deadline = System.currentTimeMillis() + 30_000
+        while (passkeyListener.requests.isEmpty() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(250)
+        }
+        return passkeyListener.requests.firstOrNull()
+            ?: throw AssertionError("The page never sent a passkey request to the native side")
+    }
+
+    @Test
     fun testRequestAuthorizeFlow() {
         launchApp(resetState = true)
         waitForDesc("LoginPageRoot", 120_000)

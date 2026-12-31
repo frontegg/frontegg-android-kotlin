@@ -30,6 +30,16 @@ fi
 
 echo "::notice::connectedDebugAndroidTest — $TEST_SPEC"
 
+# Without this, a crash that passes on retry leaves no trace of its cause.
+print_crash_log() {
+  echo "::group::Crash log"
+  timeout 30 adb logcat -d -b crash -t 300 || true
+  timeout 30 adb logcat -d -b main,system \
+    | grep -E "Fatal signal|FATAL EXCEPTION|(Killing|Force stopping|Process) .*(com\.frontegg\.demo|com\.google\.android\.gms\.persistent)" \
+    | tail -n 40 || true
+  echo "::endgroup::"
+}
+
 # Retry loop: up to MAX_ATTEMPTS attempts on failure (handles emulator process crashes,
 # WebView rendering glitches, transient Custom Tab issues). Between attempts, restart
 # the demo app to clear state.
@@ -45,6 +55,7 @@ while [[ $attempt -le $MAX_ATTEMPTS ]]; do
   rc=$?
   echo "::endgroup::"
   echo "::warning::Attempt $attempt/$MAX_ATTEMPTS failed (exit $rc)"
+  print_crash_log
 
   if [[ $attempt -lt $MAX_ATTEMPTS ]]; then
     echo "::group::Recover before retry"
