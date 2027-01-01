@@ -17,8 +17,10 @@ import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkClass
 import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,6 +63,11 @@ class AuthorizeUrlGeneratorTest {
         every { credentialManager.registerPendingOAuth(any(), any()) } just Runs
 
         authorizeUrlGenerator = AuthorizeUrlGenerator(mockContext)
+    }
+
+    @After
+    fun tearDown() {
+        unmockkObject(PKCEUtils)
     }
 
     @Test
@@ -243,6 +250,44 @@ class AuthorizeUrlGeneratorTest {
         val secondState = Uri.parse(authorizeUrlGenerator.generate().first).getQueryParameter("state")
 
         assert(firstState != secondState)
+    }
+
+    @Test
+    fun `generate takes the code verifier from PKCEUtils and derives the RFC 7636 challenge`() {
+        val rfcExampleVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+        mockkObject(PKCEUtils)
+        every { PKCEUtils.generateCodeVerifier() } returns rfcExampleVerifier
+
+        val (url, codeVerifier) = authorizeUrlGenerator.generate()
+
+        assert(codeVerifier == rfcExampleVerifier)
+        assert(Uri.parse(url).getQueryParameter("code_challenge") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+    }
+
+    @Test
+    fun `generate takes state and nonce from the PKCEUtils secure generator`() {
+        val expectedState = "S".repeat(32)
+        val expectedNonce = "N".repeat(16)
+        mockkObject(PKCEUtils)
+        every { PKCEUtils.generateSecureRandomString(32) } returns expectedState
+        every { PKCEUtils.generateSecureRandomString(16) } returns expectedNonce
+
+        val uri = Uri.parse(authorizeUrlGenerator.generate().first)
+
+        assert(uri.getQueryParameter("state") == expectedState)
+        assert(uri.getQueryParameter("nonce") == expectedNonce)
+    }
+
+    @Test
+    fun `state and nonce use the alphanumeric charset and expected lengths`() {
+        val uri = Uri.parse(authorizeUrlGenerator.generate().first)
+        val alphanumeric = Regex("^[A-Za-z0-9]+$")
+
+        val state = uri.getQueryParameter("state")!!
+        val nonce = uri.getQueryParameter("nonce")!!
+
+        assert(state.length == 32 && state.matches(alphanumeric)) { "state was $state" }
+        assert(nonce.length == 16 && nonce.matches(alphanumeric)) { "nonce was $nonce" }
     }
 
     @Test

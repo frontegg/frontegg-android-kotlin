@@ -10,17 +10,25 @@ import java.security.SecureRandom
  */
 object PKCEUtils {
     private const val TAG = "PKCEUtils"
-    private const val CODE_VERIFIER_LENGTH = 128
+    private const val CODE_VERIFIER_LENGTH = 64
     private const val CODE_CHALLENGE_METHOD = "S256"
+    private const val ALPHANUMERIC_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+    private val secureRandom = SecureRandom()
 
     /**
      * Generate a cryptographically random code verifier
-     * @return Base64URL-encoded code verifier
+     * @return RFC 7636 code verifier of 64 alphanumeric characters
      */
     fun generateCodeVerifier(): String {
-        val bytes = ByteArray(CODE_VERIFIER_LENGTH)
-        SecureRandom().nextBytes(bytes)
-        return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        return generateSecureRandomString(CODE_VERIFIER_LENGTH)
+    }
+
+    internal fun generateSecureRandomString(length: Int): String {
+        val randomString = StringBuilder(length)
+        repeat(length) {
+            randomString.append(ALPHANUMERIC_CHARS[secureRandom.nextInt(ALPHANUMERIC_CHARS.length)])
+        }
+        return randomString.toString()
     }
 
     /**
