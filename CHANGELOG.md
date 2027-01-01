@@ -1,3 +1,85 @@
+## v1.3.48
+Removes the workflows that start E2E runs in a separate repository. The SDK's E2E coverage is the mock-server suite in the Demo Embedded E2E workflow, which is unchanged.
+
+- Remove the manual trigger workflow and the shared `trigger-e2e-test` action
+- Remove the trigger step that ran after the release PR is created, and the commit SHA output only it used
+- Remove `onUITestsStart`, whose only job was already disabled
+
+No SDK code changes.
+
+## Test plan
+
+- [x] All workflow files parse, and nothing references the removed files
+- [x] No required status check on `master` depends on the removed workflows
+- [ ] Demo Embedded E2E passes on this PR
+- [ ] The release PR is still created after merge
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+- Fixed Built-in Authenticator and Security Key MFA, and security key quick login, in the embedded login. The SDK dropped the ID of the user's enrolled credential when passing the request to Credential Manager, so Android could not find the credential. Login with the Passkeys button was not affected.
+- Fixed two overlapping passkey prompts failing the login or crashing the app. The SDK now also refuses a second passkey setup while one is open.
+- Made E2E demo app crashes in CI much rarer. They failed up to 13 of 30 shards on their first attempt, and now fail 0 to 2. CI no longer caches the emulator.
+
+## Cause
+
+### Missing credential ID
+
+The JavaScript hook in `PasskeyWebListener` base64url-encoded `challenge` but not `allowCredentials[].id`. The login box passes those IDs as `ArrayBuffer`s, which `JSON.stringify` turns into `{}`. The hook now encodes them too.
+
+The Passkeys button sends no `allowCredentials`, so its request is unchanged. `excludeCredentials` in the `create` hook has the same gap, but the login box never sends IDs there, so it is left alone.
+
+### Overlapping prompts
+
+When the login box remembers the last MFA factor and it is the user's only one, it starts two prompts. The hook kept only the second prompt's callbacks, and the native side sent both answers through one shared reply channel. The login failed, and a second failure crashed the app. The hook now refuses a second `get` or `create` while one is open, as browsers do, and the native side answers each request on its own channel. It also cancels an open request when the WebView navigates, so an old prompt cannot block the next page.
+
+### E2E crashes
+
+Android kills an app that is using a Play services provider when Play services restarts. That happened to the demo app, through the Play services font provider, mostly on emulators restored from the cached AVD snapshot:
+
+| Emulator | Shards that crashed on the first attempt |
+|---|---|
+| Cached | 13, 5, 8, 1 and 7 of 30 |
+| Fresh | 0 of 29, 0 of 30, 2 of 30 and 1 of 30 |
+
+The crash can still happen on a fresh emulator. All three shards that crashed passed on retry. Each shard now creates its own emulator, which adds roughly 30 seconds to a shard. The script also prints the crash log after a failed attempt. We did not find which part of the app uses the font provider.
+
+## Test plan
+
+- [x] New E2E test `testBuiltInAuthenticatorMfaRequestsEnrolledCredential`: password login, then Built-in Authenticator MFA. It checks that the enrolled credential ID reaches the native side and that login completes. Passed in CI on the API 34 emulator.
+- [x] The same test now also starts two overlapping prompts and checks that only one request is sent. Passed in CI on the first attempt.
+- [x] New unit tests in `PasskeyWebListenerTest`: an overlapping request is rejected while the first still gets its own reply, a new request works after a cancelled one, and navigation cancels the open request. The overlap test fails without the fix.
+- [x] New E2E test `testPasskeysButtonLoginAllowsAnyCredential`: login with the Passkeys button. It checks that a request without `allowCredentials` reaches the native side and that login completes. Passed in CI on the first attempt.
+- [x] Ran both tests' pages with the hook in desktop Chromium. The MFA page fails with the old hook, and the Passkeys page fails if the hook's check for missing `allowCredentials` is removed. Both pass with the fix.
+- [x] New E2E test `testPasskeySetupIgnoresSecondRequest`: sets up a passkey with two overlapping requests. It checks that only one request is sent and that the first setup completes. In desktop Chromium its page fails without the guard and passes with it. Passed in CI on the first attempt.
+- [x] Ran two overlapping setups in desktop Chromium: the first hangs with the old hook. With the fix it completes and the second is refused.
+- [x] `:android:detektDebug`
+- [x] Ran the hook with `allowCredentials` missing, `undefined`, empty, and with several IDs (including `-` and `_`): no errors, and all IDs are correct
+- [ ] Real device with a linked domain and an enrolled Built-in Authenticator
+- [ ] Real device with a security key
+
+The mock server is HTTP, so the E2E tests replace the SDK's native passkey listener with a fake. Credential Manager itself is not covered.
+
+## Not in this PR
+
+Starting a second Passkeys or security key quick login while the first is open can make the first one fail, because the second request replaces the session cookie. Passkey setup has the same problem: a double tap can leave a passkey on the device that was never registered. The login box has to prevent that, which [admin-box PR 2983](https://github.com/frontegg/admin-box/pull/2983) (FR-30255) does. MFA is not affected.
+
+Security key setup asks Android for the phone's own passkey, because the SDK always sets `authenticatorAttachment` to `platform`. This is older than this PR and not checked on a device (FR-30273).
+
+On Play services older than 23.18 (2023), AndroidX Credential Manager drops the credential list (still true in 1.6.0), so Android can offer a passkey that isn't the enrolled one.
+
+`AdminPortalActivity` has no passkey bridge, so users still can't enroll a Built-in Authenticator from the SDK's admin portal.
+
+https://claude.ai/code/session_01V1LL6Xg1dBUugjmBUGvzkg
+
+
+---
+_Generated by [Claude Code](https://claude.ai/code)_
+**What changed**
+- The embedded demo reads the values for its "token login" button from `frontegg.properties` (build config fields) instead of values written in `AuthFragment.kt`.
+- When the values are not set, the button shows a message and does nothing.
+
+**Checks**
+- Not built or run on a device.
+
 ## v1.3.47
 - Fixed the embedded login restarting sign-in several times a second after a failed code exchange. The SDK kept a single PKCE `code_verifier`, and every new login replaced it, so two logins in progress at the same time could break each other's code exchange with a 401. Each failure then restarted the login right away, and with an active hosted session the two logins could keep failing each other until the login screen closed. Each login now sends an OAuth `state` and keeps its own `code_verifier`, so one login no longer breaks another. After a failed exchange the SDK restarts the login once; if the next exchange within 30 seconds also fails, it shows an error page and waits for the user to tap "Try again" instead of restarting the login. No app or configuration changes are needed.
 - Fixed the login screen staying unusable after the SDK signed the user out. On app start with a saved session, some refresh failures signed the user out but left `isLoading` set to `true`; with offline mode on, the same happened when the refresh token was rejected after the network came back. Apps that disable their login button while `isLoading` is `true` showed a login screen with a button that never enabled until the app was restarted. `isLoading` is now cleared whenever the SDK ends the session. No app or configuration changes are needed.
