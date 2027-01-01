@@ -239,8 +239,6 @@ class AuthFragment : Fragment() {
          * Tokens must be obtained from Frontegg identity-server APIs (e.g. POST
          * /frontegg/identity/resources/users/v1/signUp). Optionally, a device token
          * cookie can be provided for additional security.
-         * The demo reads them from FRONTEGG_DEMO_REFRESH_TOKEN and FRONTEGG_DEMO_DEVICE_TOKEN_COOKIE (optional)
-         * in frontegg.properties.
          */
         if (!DemoEmbeddedTestMode.isEnabled && BuildConfig.FRONTEGG_DEMO_REFRESH_TOKEN.isEmpty()) {
             binding.requestAuthorizedWithTokensButton.isEnabled = false
