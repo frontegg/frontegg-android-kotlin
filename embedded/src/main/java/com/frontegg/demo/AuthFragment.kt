@@ -240,15 +240,21 @@ class AuthFragment : Fragment() {
          * /frontegg/identity/resources/users/v1/signUp). Optionally, a device token
          * cookie can be provided for additional security.
          */
+        if (!DemoEmbeddedTestMode.isEnabled && BuildConfig.FRONTEGG_DEMO_REFRESH_TOKEN.isEmpty()) {
+            binding.requestAuthorizedWithTokensButton.isEnabled = false
+            binding.requestAuthorizedWithTokensButton.text =
+                "Set FRONTEGG_DEMO_REFRESH_TOKEN in frontegg.properties"
+        }
+
         binding.requestAuthorizedWithTokensButton.setOnClickListener {
             val rt = if (DemoEmbeddedTestMode.isEnabled) {
                 e2eRequestAuthorizeRefreshToken ?: DemoEmbeddedTestMode.REQUEST_AUTHORIZE_REFRESH_TOKEN
             } else {
-                "f3291a85-7cfd-4319-9e24-fab68d3eba1f"
+                BuildConfig.FRONTEGG_DEMO_REFRESH_TOKEN
             }
             requireContext().fronteggAuth.requestAuthorize(
                 refreshToken = rt,
-                deviceTokenCookie = if (DemoEmbeddedTestMode.isEnabled) null else "45dee82f-154e-4430-9fbf-951700f77e14"
+                deviceTokenCookie = if (DemoEmbeddedTestMode.isEnabled) null else BuildConfig.FRONTEGG_DEMO_DEVICE_TOKEN_COOKIE.ifEmpty { null }
             ) { result ->
                 result.onSuccess { user ->
                     Log.d("FronteggAuth", "User authorized: ${user.name}")

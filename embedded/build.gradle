@@ -24,6 +24,8 @@ def fronteggNetworkMonitoringIntervalSeconds = fronteggProperties.getOrDefault("
 def fronteggEnableSessionPerTenant = fronteggProperties.getOrDefault("FRONTEGG_ENABLE_SESSION_PER_TENANT", "true").toString()
 def fronteggSentryMaxQueueSize = fronteggProperties.getOrDefault("FRONTEGG_SENTRY_MAX_QUEUE_SIZE", "30").toString()
 def fronteggOrganization = fronteggProperties.getOrDefault("FRONTEGG_ORGANIZATION", "").toString()
+def fronteggDemoRefreshToken = fronteggProperties.getOrDefault("FRONTEGG_DEMO_REFRESH_TOKEN", "").toString()
+def fronteggDemoDeviceTokenCookie = fronteggProperties.getOrDefault("FRONTEGG_DEMO_DEVICE_TOKEN_COOKIE", "").toString()
 
 android {
     namespace 'com.frontegg.demo'
@@ -57,6 +59,8 @@ android {
         buildConfigField "boolean", 'FRONTEGG_ENABLE_SESSION_PER_TENANT', "$fronteggEnableSessionPerTenant"
         buildConfigField "int", 'FRONTEGG_SENTRY_MAX_QUEUE_SIZE', "$fronteggSentryMaxQueueSize"
         buildConfigField "String", 'FRONTEGG_ORGANIZATION', "\"$fronteggOrganization\""
+        buildConfigField "String", 'FRONTEGG_DEMO_REFRESH_TOKEN', "\"$fronteggDemoRefreshToken\""
+        buildConfigField "String", 'FRONTEGG_DEMO_DEVICE_TOKEN_COOKIE', "\"$fronteggDemoDeviceTokenCookie\""
         buildConfigField "boolean", 'FRONTEGG_ENTITLEMENTS_ENABLED', "true"
         buildConfigField "boolean", "FRONTEGG_USE_CHROME_CUSTOM_TABS", "true"
 
